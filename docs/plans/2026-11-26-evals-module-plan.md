@@ -1,6 +1,8 @@
 # `manylatents.evals` v0.1: implementation plan
 
-Status: draft, 2026-11-26. Branch `feat/evals-v0.1`. Base: `main` c594bc4 (0.1.10).
+Status: draft, revised after review round 1, 2026-11-26. Branch `feat/evals-v0.1`. Base: c594bc4
+(`origin/main`, 0.1.10). The local `main` branch is older than the base, so compare with
+`c594bc4`, not with `main`.
 Contract: `docs/plans/2026-11-26-evals-module-design.md` (the design). Where this plan and the
 design differ, the design wins, except for the decisions in section 1. They are deliberate and
 are listed for review.
@@ -9,20 +11,28 @@ are listed for review.
 
 | Group | Builds | Needs |
 |---|---|---|
-| G1 | `inputs.py`, `folds.py`, the test package and its synthetic data | nothing |
-| G2 | `measures.py`, `readers.py` | G1 (the test package only) |
-| G3 | `resample.py`, `null.py` | G1 (the test package only) |
-| G4 | `run.py`, `result.py`, `__init__.py` exports | G1, G2, G3 |
-| G5 | `docs/evals.md`, the mkdocs nav entry, a CHANGELOG line, the torch-free import check | G4 |
+| G1a | `inputs.py`, the test package and its synthetic data | nothing |
+| G1b | `folds.py` | G1a |
+| G2 | `measures.py`, `readers.py` | G1a (the test package only) |
+| G3 | `resample.py`, `null.py` | G1a (the test package only) |
+| G4a | `result.py` | G1a |
+| G4b | `run.py`, `__init__.py` exports | G1a, G1b, G2, G3, G4a |
+| G5 | `docs/evals.md`, the mkdocs nav entry, a CHANGELOG line, the torch-free import check | G4b |
 
-G2 and G3 touch different files. They can run at the same time after G1.
+Run the groups one after another, in the order of the table. No two groups run at the same time.
+They share one worktree, one branch and one git index, and `pytest tests/evals` collects the test
+files of every group, also half-written ones.
+
+Each brief fits a budget of about ten minutes: one module or two small ones, about 25 tests or
+fewer, and 4 to 6 named mutations.
 
 Shared rules (each brief repeats them):
 
-- Work in `/Users/cmvcordova/code/lrw/manylatents-evals`, branch `feat/evals-v0.1`. The env
-  `.venv` is ready. Use `uv run --frozen ...`. Never pip, never `uv pip install`, never `uv add`.
-  Do not change `pyproject.toml` dependencies, `uv.lock` or any pin.
-- Test command: `uv run --frozen pytest tests/evals -q`.
+- Work in the worktree root (given in the task brief), branch `feat/evals-v0.1`. The env `.venv`
+  is ready. Use `uv run --frozen ...`. Never pip, never `uv pip install`, never `uv add`. Do not
+  change `pyproject.toml` dependencies, `uv.lock` or any pin.
+- Test commands: first the group's own test files (named in its brief), then
+  `uv run --frozen pytest tests/evals -q`.
 - Package code imports only the standard library, numpy, scipy, pandas, scikit-learn, and
   `manylatents.utils.exceptions`. It never imports torch, lightning, hydra, `manylatents.metrics`,
   `manylatents.api`, `manylatents.evaluate` or `manylatents.experiment`.
@@ -32,44 +42,58 @@ Shared rules (each brief repeats them):
   becomes `status = "unavailable"`. Every other exception propagates.
 - Tests: plain pytest functions, `np.random.default_rng(seed)`, synthetic data of at most 3,000
   rows, no network, each test under 5 s.
-- Mutation check: for each new test, break the code once on purpose, see that test fail, and
-  restore the code. Name the mutations in the commit body.
+- Mutation check: each brief names 4 to 6 mutations and the tests that each one must break. Every
+  new test of the group is named under at least one mutation. For each mutation: copy the module
+  to a scratch file outside the repo, apply the mutation, run only its named tests (`pytest ... -k
+  "name_a or name_b"`), see each of them fail, copy the module back, and see the group's tests
+  pass. If a named test does not fail, make the test stronger (not the mutation), or stop and
+  report. The commit body lists each mutation and the tests that failed.
 - One commit per group (G5 may use two), on `feat/evals-v0.1` only. The body says what ran
   (command and pass counts). It ends with the two trailer lines of the task brief.
 - Local work only: never push, merge, open a pull request or write to GitHub. Never `git add -f`.
   Never commit data files (`.h5ad`, `.npy`, `.csv` outputs, workspaces).
 - This repository is public. Name no downstream project, private repository, app or person in any
-  file. The task brief lists the forbidden words. Check the staged diff for them before each
-  commit.
+  file. Before each commit, read `git diff --cached` and search it for the forbidden words given in
+  the task brief. The orchestrator appends that list to every brief that it sends. This plan
+  cannot hold the list, because the plan is in the public repo.
+- To see the whole branch, use `git diff c594bc4...HEAD`. Do not use `git diff main...HEAD`: the
+  local `main` is older than the base and lists unrelated work.
 - If a rule is unclear or the work keeps growing, stop and report. Do not guess.
 
 ## 1. Decisions on points the design leaves open (review these)
 
+D1, D24, D25 and D26 change design §4.2, §4.6 or §5. Confirm them before merge.
+
 | # | Point | Decision | Reason |
 |---|---|---|---|
-| D1 | **Conflict.** §4.6 says `not_decidable` if `min_attainable_p > alpha`. §5 says six groups in two classes of three give `min_attainable_p = 0.05` and `not_decidable` at `alpha = 0.05`. Both cannot hold. | The rule is `min_attainable_p >= alpha`. Confirm before merge. | It keeps the design's test. A test whose smallest p equals alpha can reject only at its single most extreme arrangement. In the six-group case, the label swap of the observed arrangement ties it, so p is at least 0.1. |
+| D1 | **Conflict, and ties (changes the number in design §5).** §4.6 says `not_decidable` if `min_attainable_p > alpha`. §5 expects six groups in two classes of three to give `min_attainable_p = 0.05` and `not_decidable` at `alpha = 0.05`. Both cannot hold with `min_attainable_p` = 1/count. | Keep the rule of §4.6 (`>`). For an exact plan, `min_attainable_p` is the share of all arrangements, the observed one included, whose statistic is at least the largest one minus 1e-12. It is computed after the null is measured. For a random plan it is 1/(m + 1). The six-group case then gives 0.1, not the 0.05 of §5. Confirm the changed number before merge. | Balanced accuracy and macro F1 do not change when the class labels are swapped. With equal class counts in a block, the observed arrangement ties its relabelings, so 1/count cannot be reached. Six groups in 3 classes of 2: 90 arrangements, 6 tie the best, so the true minimum is 0.0667, not 1/90, and a perfect reader would get `not_above_null` instead of `not_decidable`. The value depends only on the set of all arrangement statistics, so a gate on it keeps the test valid. A random plan with 19 permutations stays decidable at alpha 0.05. |
 | D2 | `pair_id` "links the two rows", but a row has no key. | Each row gets `cell_id`. A comparison carries `cell_id_a` and `cell_id_b`. | One added row field. |
 | D3 | `anonymize` and class labels. `unreachable_classes` and the removed classes hold class labels. | `anonymize=True` also replaces each class label by its sha12. | A class label can name a thing as much as a target name does. |
 | D4 | "GroupKFold, with the group order shuffled by the seed". scikit-learn has `GroupKFold(shuffle=True)` only from 1.6, with a different rule. `pyproject.toml` allows scikit-learn 1.2 and later. | An in-house `group_folds`: the GroupKFold rule (largest group first, into the fold with the fewest rows), with ties in size broken by a seeded shuffle of the groups. | The same folds on every scikit-learn version. It never reads the labels. |
-| D5 | The cost of the null. The design counts one refit per permutation. | The primary reader is `knn`. Its scaler and its neighbour search do not read the labels. So the neighbours of each test row are fixed per fold, and the null re-votes them with the permuted labels. A test checks that this equals a refit. | 99 permutations cost 99 votes, not 99 × folds fits. |
-| D6 | `n_permutations` in a row for an exact test. | It is m, the arrangements scored other than the observed one. Exact: m = count − 1 (19 for 20 arrangements). Then p = (b + 1)/(m + 1) is the exact p, and `min_attainable_p` = 1/(m + 1) = 1/count. | The p formula of the design stays as it is. |
+| D5 | The cost of the null. The design counts one refit per permutation. | The primary reader is `knn`. Its scaler and its neighbour search do not read the labels. So the neighbours of each test row are fixed per fold, and the null re-votes them with the permuted labels. A test checks that this equals a refit. | 99 permutations cost 99 votes, not 99 × folds fits. It needs folds that do not read the labels either (D24). |
+| D6 | `n_permutations` in a row for an exact test. | It is m, the arrangements scored other than the observed one. Exact: m = count − 1 (19 for 20 arrangements). Then p = (b + 1)/(m + 1) is the exact p. `PermutationPlan.min_p_bound` = 1/(m + 1) = 1/count is the bound before ties. The row's `min_attainable_p` follows D1. | The p formula of the design stays as it is. |
 | D7 | List-valued row fields. | Rows hold scalars only. `seeds` and `split_id` are joined by `\|` in seed order. `unreachable_classes` is a JSON list. `reader_params` is a JSON object with sorted keys. | One row is one CSV line. |
 | D8 | `null_quantile` for a `nuisance` target. | The 95th percentile of the null, for both roles. | The design names it for `signal` only. A nuisance decision uses the margin. |
 | D9 | `n_boot = 0`. | Allowed: the interval is off, `interval_note` holds `interval_off`, and every primary row is `not_decidable`. Values 1 to 9 are a `ValueError`. | It mirrors `n_permutations = 0`. `bootstrap_ci` also needs at least 10. |
-| D10 | Precedence of the decision rules. | `reported` (not primary), then `descriptive`, then `not_decidable`, then the rule of the role. | A target that the pipeline saw supports no decision. |
+| D10 | Precedence of the decision rules. | `reported` (not primary), then `descriptive`, then `not_decidable` (a missing part, `min_attainable_p > alpha`, or a nuisance row with unreachable rows, D25), then the rule of the role. | A target that the pipeline saw supports no decision. |
 | D11 | A missing group id. | `ValueError`. | Dropping the row silently changes the grouped design. |
 | D12 | `target_seen_by_pipeline` names a target that is not in the call. | `ValueError`. | A typo would make a descriptive row decidable. |
 | D13 | A training fold with one class. | Every reader predicts that class for the fold. `note` counts these folds. | `LogisticRegression` cannot fit one class. |
 | D14 | Rare classes when groups are given. | Removed with and without groups (rows of the class < fold count). | The design states the rule without a condition. |
 | D15 | `module_version`. | `manylatents.evals.__version__ = "0.1.0"`. The manifest also records the manylatents version. | The module has its own schemas. |
-| D16 | The interval of (value − null_mean). | `[ci_low − null_mean, ci_high − null_mean]`: `null_mean` is held fixed. `below_margin` iff `ci_high − null_mean < margin` (strict). | The design does not resample the null. |
+| D16 | The interval of (value − null_mean). | `[ci_low − null_mean, ci_high − null_mean]`: `null_mean` is held fixed. `below_margin` iff `ci_high − null_mean < margin` (strict). `ci_high` is the 97.5th percentile, so the nuisance rule uses a one-sided 97.5% upper bound whatever `alpha` is. `alpha` changes a nuisance decision only through the `min_attainable_p` gate. | The design does not resample the null. A bound at the 100(1 − alpha) percentile would be a design change. |
 | D17 | Categorical labels of mixed types. | Compared as `str(value)`. `1` and `"1"` are one class. | Mixed types cannot be sorted. |
 | D18 | When comparisons exist. | `post_minus_pre` needs at least one `pre` and one `post` representation. `reader_minus_baseline` needs `baseline` in the readers. Otherwise there are none of that kind. | |
 | D19 | Custom reader names. | A custom factory cannot use a built-in name. Primary is the built-in `knn` only. | |
 | D20 | `max_rows` strata. | A missing value is its own stratum. The allocation is proportional, by largest remainder. | `train_test_split` fails on a class of one row. |
 | D21 | `ConvergenceWarning`. | Caught per fold and counted in `note` (`convergence_warning_folds=N`). | Cheap, and it says when a linear reader did not converge. |
 | D22 | Random streams. | Folds use `random_state=seed`. The bootstrap and the permutations use `default_rng([seeds[0], stable_int(target name), stream])`, stream 0 for the bootstrap and 1 for the permutations. One bootstrap and one permutation plan per target, shared by all representations and readers. | The same draws for every cell of a target, and no dependence on the order of the targets. |
-| D23 | Notes and target names. | No note or message from this module contains a target name or a class label. | `anonymize` does not rewrite notes. |
+| D23 | Notes and target names. | No note in a row, a comparison or the manifest, and no `MeasurementUnavailable` reason, contains a target name or a class label. A `ValueError` or `TypeError` raised to the caller may name the inputs (for example "target 'y' has 9 rows"). | `anonymize` does not rewrite notes. The caller already knows the names of its own inputs. |
+| D24 | **Folds without groups (changes design §4.2).** | A categorical target without groups uses `KFold(n_splits=k, shuffle=True, random_state=seed)`, as a continuous target does (`fold_scheme = "kfold"`). No fold assignment reads the labels. Confirm before merge. | The null re-votes on the observed folds (D5). Folds stratified on the observed labels are not stratified for a permuted label vector, so the null measures another statistic. In a Monte Carlo without signal (kNN, 5 folds, 99 permutations, 1,500 data sets, n = 150 in 3 equal classes), the signal test rejected 8.1% at alpha 0.05 with stratified folds and 5.0% with KFold. The pooled measure already handles a test fold that lacks a class. Re-stratifying per permutation would lose the D5 saving. |
+| D25 | **Unreachable rows (adds a rule to design §4.6).** | For a categorical target, a row is unreachable when its class has no row in its training fold. `n_rows_unreachable` is the largest count over the seeds. `unreachable_classes` are the classes with at least one unreachable row in some seed. This set contains the "classes in one group only" of design §4.2, and also a class whose groups all fall in one fold. A `nuisance` row with `n_rows_unreachable > 0` is `not_decidable`. A `signal` row keeps its rule. Confirm before merge. | A reader cannot predict an unreachable class, in the observed value or in any group permutation (a group permutation keeps the number of groups per class). So value and `null_mean` fall together and the margin passes by construction. One group per batch class with a strong batch shift gave value 0.000 and null_mean 0.000 (`below_margin`). Two groups per batch class gave 1.000 and 0.154. That is the anti-goal "a nuisance target that passes because the data set is small". A signal row only loses power. |
+| D26 | A `nuisance` row with fewer than 10 groups. | It stays decidable in v0.1, with `interval_note = "few_groups"`. `docs/evals.md` says that `below_margin` with `few_groups` is weak evidence. Before merge, decide: keep this, or make such a row `not_decidable`. | A percentile bootstrap over 7 to 9 groups gives intervals that are too narrow. The design records this as a flag only. |
+| D27 | A comparison with a descriptive row. | A comparison carries `descriptive_a` and `descriptive_b`: `rep.saw(target.name) or target.source == "derived"` for the row of each side. | A `post_minus_pre` of a supervised embedding against the data is not a fair difference. |
+| D28 | Integer arguments. | Any `numbers.Integral` that is not a `bool` (so `np.int64` too), converted with `int()` before it goes into the rows and the manifest. | A config or an array gives numpy integers. |
 
 ## 2. Public API (exact)
 
@@ -142,6 +166,8 @@ def run_benchmark(
 ) -> BenchmarkResult: ...
 ```
 
+The integer arguments accept any `numbers.Integral` that is not a `bool` (D28).
+
 ### 2.4 `BenchmarkResult` (`manylatents/evals/result.py`)
 
 ```python
@@ -193,8 +219,8 @@ and `manifest.json`. It returns `{"results": path, "comparisons": path, "manifes
 | | `n_permutations` | int \| None | m (D6) |
 | | `exact` | bool \| None | |
 | | `p_value` | float \| None | (b + 1)/(m + 1) |
-| | `min_attainable_p` | float \| None | 1/(m + 1) |
-| | `alpha`, `margin` | float \| None | primary rows only |
+| | `min_attainable_p` | float \| None | random plan: 1/(m + 1); exact plan: the share of all arrangements that tie the best one (D1) |
+| | `alpha`, `margin` | float \| None | primary rows only; a nuisance row uses `alpha` only in the `min_attainable_p` gate (D16) |
 | | `decision` | str | section G3 |
 | | `null_note` | str \| None | `group_sizes_unequal`, `null_off`, `null unavailable: <reason>` |
 | Design | `n_rows` | int | rows that this target keeps |
@@ -203,8 +229,9 @@ and `manifest.json`. It returns `{"results": path, "comparisons": path, "manifes
 | | `n_classes` | int \| None | K after removal |
 | | `min_class_count` | int \| None | |
 | | `groups_per_class_min` | int \| None | |
-| | `unreachable_classes` | str | JSON list of class labels, sorted (`"[]"` when none) |
-| | `fold_scheme` | str \| None | `group_kfold` \| `leave_one_group_out` \| `stratified_kfold` \| `kfold` |
+| | `unreachable_classes` | str | JSON list of the class labels with an unreachable row in some seed, sorted (`"[]"` when none) (D25) |
+| | `n_rows_unreachable` | int \| None | categorical: the largest count over seeds of rows whose class has no row in their training fold; None for continuous (D25) |
+| | `fold_scheme` | str \| None | `group_kfold` \| `leave_one_group_out` \| `kfold` |
 | | `folds` | int \| None | the fold count used |
 | | `seeds` | str | seeds joined by `\|` |
 | | `split_id` | str \| None | split ids joined by `\|`, in seed order |
@@ -228,8 +255,8 @@ and `manifest.json`. It returns `{"results": path, "comparisons": path, "manifes
 | `target`, `target_kind`, `target_role`, `target_source` | str | |
 | `measure` | str | |
 | `primary` | bool | row a is primary |
-| `representation_a`, `stage_a`, `reader_a` | str | |
-| `representation_b`, `stage_b`, `reader_b` | str | |
+| `representation_a`, `stage_a`, `reader_a`, `descriptive_a` | str, str, str, bool | `descriptive_a`: row a is descriptive (D27) |
+| `representation_b`, `stage_b`, `reader_b`, `descriptive_b` | str, str, str, bool | `descriptive_b`: row b is descriptive (D27) |
 | `value_a`, `value_b`, `difference` | float \| None | |
 | `ci_low`, `ci_high`, `se` | float \| None | paired: percentiles of (resample a − resample b) |
 | `higher_is_better` | bool | `False` for a `nuisance` target |
@@ -257,8 +284,8 @@ representations  [{"name", "stage", "shape", "dtype", "sparse", "fingerprint", "
                  target_seen_by_pipeline = true, or a sorted list of names
 targets          [{"name", "kind", "role", "source", "groups", "status", "note", "n_rows",
                  "n_missing", "removed_classes", "n_rows_rare", "n_groups", "n_classes",
-                 "fold_scheme", "folds", "split_ids", "unreachable_classes", "null_unit",
-                 "exact", "n_permutations", "null_note"}]
+                 "fold_scheme", "folds", "split_ids", "unreachable_classes",
+                 "n_rows_unreachable", "null_unit", "exact", "n_permutations", "null_note"}]
                  split_ids = {"<seed>": "<split_id>"}
 subsample        null, or {"n_rows_input", "n_rows_used", "max_rows", "seed", "stratified_by",
                  "rows_sha256"}
@@ -266,42 +293,49 @@ subsample        null, or {"n_rows_input", "n_rows_used", "max_rows", "seed", "s
 
 ## 3. Build groups
 
-Each brief below is complete. A coding agent can build its group from the brief alone.
+Each brief below is complete. A coding agent can build its group from the brief alone, with the
+worktree root and the list of forbidden words that the task brief adds.
 
-### G1. `inputs.py`, `folds.py`, the test package
+### G1a. `inputs.py` and the test package
 
 **Context.** `manylatents` is a public Python library for dimensionality reduction. You build the
 first part of a new subpackage, `manylatents.evals` v0.1. It benchmarks representations of the same
 rows (a data matrix, a reduced matrix, an embedding) against targets: how well does a reader
-fitted on a representation predict the target on held-out rows? Later groups build the measures,
-the readers, the resampling, the null, the run loop and the result. You build the input
-dataclasses, their checks, the row subsample, and the fold assignment.
+fitted on a representation predict the target on held-out rows? Later groups build the fold
+assignment, the measures, the readers, the resampling, the null, the result and the run loop. You
+build the input dataclasses, their checks, the integer and hash helpers, the row subsample, and
+the test package with its synthetic data.
 
 **Environment and rules.**
-- Repo `/Users/cmvcordova/code/lrw/manylatents-evals`, branch `feat/evals-v0.1` (already checked
-  out). The env `.venv` is ready. Run Python with `uv run --frozen ...`. Never pip, never
+- The worktree root (given in the task brief), branch `feat/evals-v0.1` (already checked out).
+  The env `.venv` is ready. Run Python with `uv run --frozen ...`. Never pip, never
   `uv pip install`, never `uv add`. Do not change `pyproject.toml`, `uv.lock` or any pin.
 - Package code imports only the standard library, numpy, scipy, pandas, scikit-learn, and
   `manylatents.utils.exceptions`. Never torch, lightning, hydra, `manylatents.metrics`,
   `manylatents.api`, `manylatents.evaluate`.
 - `from __future__ import annotations`; module docstrings; Google-style docstrings; lines of at
   most 100 characters.
-- Tests: plain pytest functions, `np.random.default_rng(seed)`, at most 3,000 rows, no network.
-- Mutation check: for each new test, break the code once on purpose, see the test fail, restore.
+- Tests: plain pytest functions, `np.random.default_rng(seed)`, at most 3,000 rows, no network,
+  each test under 5 s.
+- Mutation check: for each mutation below, copy the module to a scratch file outside the repo,
+  apply the mutation, run only its named tests with `-k`, see each of them fail, copy the module
+  back, and see all tests pass. If a named test does not fail, make the test stronger, or stop and
+  report. The commit body lists each mutation and the tests that failed.
+- No other group runs at the same time in this worktree.
 - Local work only. Never push, merge or open a pull request. Never `git add -f`. Never commit data
-  files. The repo is public: name no downstream project, app or person in any file.
+  files. The repo is public: name no downstream project, app or person in any file. Before the
+  commit, search `git diff --cached` for the forbidden words given in the task brief.
 - If something is unclear or keeps growing, stop and report it. Do not guess.
 
 **Files.**
 
 | Action | Path |
 |---|---|
-| create | `manylatents/evals/__init__.py`: only the docstring `"""Benchmark representations of the same rows against targets (v0.1). It imports no torch."""` (G4 adds the exports) |
+| create | `manylatents/evals/__init__.py`: only the docstring `"""Benchmark representations of the same rows against targets (v0.1). It imports no torch."""` (G4b adds the exports) |
 | create | `manylatents/evals/inputs.py` |
-| create | `manylatents/evals/folds.py` |
 | create | `tests/evals/__init__.py` (empty; the same pattern as `tests/algorithms/__init__.py`) |
 | create | `tests/evals/conftest.py` |
-| create | `tests/evals/test_inputs.py`, `tests/evals/test_folds.py` |
+| create | `tests/evals/test_inputs.py` |
 
 **`inputs.py`.**
 
@@ -318,6 +352,8 @@ def stable_int(text: str) -> int
     # int(hashlib.sha256(text.encode("utf-8")).hexdigest()[:8], 16); no PYTHONHASHSEED dependence
 def rng_for(seed: int, name: str, stream: int) -> np.random.Generator
     # np.random.default_rng([int(seed), stable_int(name), int(stream)])
+def as_int(value: Any, name: str, *, minimum: int | None = None) -> int
+    # a numbers.Integral that is not a bool (np.int64 is accepted); returns int(value) (D28)
 
 @dataclass(frozen=True, eq=False)
 class Representation:
@@ -343,6 +379,12 @@ def check_inputs(representations: Sequence[Representation], targets: Sequence[Ta
 def subsample_rows(n_rows: int, max_rows: int | None, strata: np.ndarray | None,
                    seed: int) -> np.ndarray | None
 ```
+
+Rules for `as_int(value, name, *, minimum=None)` (D28):
+- `value` must be a `numbers.Integral` and not a `bool`. `np.int64(3)` is accepted. `True`, `2.0`
+  and `"2"` are a `ValueError`.
+- It returns `int(value)`. If `minimum` is set and the value is below it: `ValueError`.
+- Each message names `name`.
 
 Rules for `Representation.__post_init__` (set fields with `object.__setattr__`; every failure is a
 `ValueError` whose message names the representation):
@@ -380,7 +422,7 @@ Rules for `Target.__post_init__` (every failure is a `ValueError` naming the tar
    `np.isnan(values)`.
 8. Normalization is idempotent: `dataclasses.replace(t, values=t.values[idx], groups=...)` works.
 
-Rules for `check_inputs`:
+Rules for `check_inputs` (these errors go to the caller, so they may name the inputs, D23):
 - An item that is not a `Representation` (or not a `Target`): `TypeError`.
 - Empty `representations` or empty `targets`: `ValueError`.
 - Duplicate representation names, or duplicate target names: `ValueError`.
@@ -401,92 +443,6 @@ Rules for `subsample_rows` (design §4.8, D20):
   stratum are drawn with `rng.choice(rows_s, size=alloc_s, replace=False)`, stratum by stratum in
   sorted order.
 - Returns the sorted int64 row indices.
-
-**`folds.py`.**
-
-```python
-MIN_GROUPS = 3
-
-@dataclass(frozen=True, eq=False)
-class TargetDesign:
-    name: str
-    kind: str
-    role: str
-    source: str
-    rows: np.ndarray                      # int64 indices of the rows the target keeps, ascending
-    y: np.ndarray                         # categorical: int64 codes 0..K-1; continuous: float64
-    classes: tuple[str, ...] | None       # classes[code] is the label; sorted; None if continuous
-    groups: np.ndarray | None             # int64 group codes 0..G-1 of the kept rows, or None
-    n_rows: int                           # len(rows)
-    n_missing: int
-    removed_classes: tuple[str, ...]      # sorted
-    n_rows_rare: int                      # rows of the removed classes
-    n_rows_removed: int                   # n_missing + n_rows_rare
-    n_groups: int | None
-    n_classes: int | None
-    min_class_count: int | None
-    groups_per_class_min: int | None
-    unreachable_classes: tuple[str, ...]  # sorted
-    fold_scheme: str | None
-    n_folds: int | None
-    seeds: tuple[int, ...]
-    fold_vectors: tuple[np.ndarray, ...]  # one int64 vector of length n_rows per seed
-    split_ids: tuple[str, ...]            # one per seed
-    unavailable: str | None               # the reason when every cell of this target is unavailable
-
-def prepare_target(target: Target, *, folds: int, seeds: Sequence[int]) -> TargetDesign
-def group_folds(group_codes: np.ndarray, n_folds: int, seed: int) -> np.ndarray
-def split_id(fold: np.ndarray) -> str
-def find_unreachable_classes(y: np.ndarray, group_codes: np.ndarray,
-                             classes: Sequence[str]) -> tuple[str, ...]
-```
-
-Rules for `prepare_target`, in this order (design §4.2):
-1. `keep = ~target.missing()`. `n_missing` = rows removed here. Missing rows leave this target only.
-2. With groups: G = distinct group ids among the kept rows. If G < 3: unavailable,
-   `"fewer than 3 groups (G)"`. The fold count k = `min(folds, G)`. Without groups: k = `folds`.
-3. Categorical: a class with fewer kept rows than k is removed. Record `removed_classes` (sorted)
-   and `n_rows_rare` (D14). Then, with groups, recount G on the remaining rows. If G < 3:
-   unavailable, as in step 2. Set k = `min(k, G)`.
-4. Checks on the remaining rows: none left: unavailable `"no rows left"`. Categorical with fewer
-   than 2 classes: unavailable `"fewer than 2 classes (K)"`. Continuous with fewer than 2 distinct
-   values: unavailable `"the target is constant"`. Without groups and fewer rows than k:
-   unavailable `"fewer rows (n) than folds (k)"`.
-5. Encode. `classes` = sorted remaining labels. `y` = their int64 codes. Continuous `y` = float64.
-   Group codes = position of `str(id)` in the sorted distinct ids of the remaining rows.
-6. One fold vector per seed. It is made once and reused by every representation, reader and
-   permutation.
-   - With groups: `group_folds(groups, k, seed)`. `fold_scheme = "leave_one_group_out"` when
-     k == G, else `"group_kfold"`.
-   - Categorical, no groups: `StratifiedKFold(n_splits=k, shuffle=True, random_state=seed)`.
-     For each `(i, (_, test))` of `split(np.zeros((n, 1)), y)`, set `fold[test] = i`.
-     `fold_scheme = "stratified_kfold"`.
-   - Continuous, no groups: `KFold(n_splits=k, shuffle=True, random_state=seed)` the same way.
-     `fold_scheme = "kfold"`.
-7. `split_ids = tuple(split_id(f) for f in fold_vectors)`.
-8. Counts: `n_groups` (None without groups), `n_classes` = K, `min_class_count`,
-   `groups_per_class_min` = the smallest count of distinct groups over the classes (categorical
-   with groups only), `unreachable_classes = find_unreachable_classes(...)` (categorical with
-   groups only, else `()`).
-9. An unavailable design keeps what is known (`rows`, `n_rows`, `n_missing`, removed classes,
-   `n_groups`) and has `fold_scheme = None`, `n_folds = None`, `fold_vectors = ()`,
-   `split_ids = ()`. Unknown counts are `None`.
-10. Reasons never contain the target name or a class label (D23).
-
-Rules for `group_folds` (label-free GroupKFold, D4). It has no label argument.
-- G = `group_codes.max() + 1`; the codes are 0..G−1. If `n_folds > G`: `ValueError`.
-- `sizes = np.bincount(group_codes, minlength=G)`.
-- `order = np.random.default_rng(seed).permutation(G)`, then
-  `order = order[np.argsort(-sizes[order], kind="stable")]`.
-- `load = np.zeros(n_folds, np.int64)`. For each g in `order`: `f = int(np.argmin(load))`,
-  `assign[g] = f`, `load[f] += sizes[g]`.
-- Returns `assign[group_codes]` as int64. When `n_folds == G`, each group is its own fold.
-
-`split_id(fold)` = `hashlib.sha256(np.ascontiguousarray(fold, dtype=np.int64).tobytes())
-.hexdigest()[:12]`.
-
-`find_unreachable_classes`: the labels of the classes whose rows lie in one group only, in code
-order (the classes are sorted). A reader cannot predict such a class when its group is held out.
 
 **`tests/evals/conftest.py`** (later groups use it; keep these names and signatures):
 
@@ -540,50 +496,215 @@ def synth():
 | `test_sparse_array_stays_sparse` | a COO and a CSR input both give `sp.issparse(rep.array)` and format `"csr"`; an int sparse input gets float64 data |
 | `test_non_finite_representation_is_refused` | NaN in a dense array and inf in sparse data: `ValueError` matching `"non-finite"` |
 | `test_array_must_be_two_dimensional_and_numeric` | 1-D, 3-D, object and complex arrays: `ValueError` |
-| `test_bad_labels_are_refused` (parametrized) | a bad `stage`, `fit_scope`, `kind`, `role`, `source`, and an empty name: `ValueError` |
+| `test_bad_labels_are_refused` (parametrized, 7 cases) | a representation with a bad `stage`, a bad `fit_scope` or an empty name; a target with a bad `kind`, `role` or `source`, or an empty name: `ValueError` |
 | `test_missing_values_are_none_nan_or_empty_string` | categorical `["a", None, nan, "", "b"]`: `missing()` is `[F, T, T, T, F]`, kept values are `"a"`, `"b"`; continuous `[1.0, None, nan, "", 2]`: the same mask, values float64 with NaN |
 | `test_categorical_values_are_compared_as_strings` | `[1, "1", 2]` gives `["1", "1", "2"]` |
 | `test_continuous_values_must_be_finite_numbers` | `["a", 1.0]` and `[1.0, inf]`: `ValueError` |
 | `test_groups_are_checked` | a length mismatch and a `None` id: `ValueError`; valid ids are stored as `str` |
 | `test_target_seen_by_pipeline_is_normalized` | `True` stays `True`; `"a"` gives `frozenset({"a"})`; `["a", "b"]` a frozenset; the default is empty; `saw` follows; a non-str item: `ValueError` |
 | `test_meta_must_hold_scalars` | `{"algorithm": "x", "k": np.int64(15)}` gives Python scalars; `{"x": [1]}`: `ValueError` |
-| `test_replace_is_idempotent` | `dataclasses.replace` with sliced arrays gives equal normalized fields |
+| `test_replace_is_idempotent` | `dataclasses.replace` with row-sliced arrays gives equal normalized fields, for a dense and a CSR representation, and for a categorical target with groups and missing values |
 | `test_check_inputs_requires_equal_row_counts` | 10 rows against 9: `ValueError` matching `"row counts differ"` |
 | `test_check_inputs_requires_unique_names` | duplicate representation names and duplicate target names: `ValueError` |
 | `test_check_inputs_refuses_an_unknown_seen_target` | `target_seen_by_pipeline={"nope"}`: `ValueError` |
 | `test_check_inputs_refuses_wrong_types_and_empty_lists` | `TypeError` for a wrong item, `ValueError` for an empty list; a valid call returns n |
-| `test_subsample_rows_keeps_stratum_proportions` | n = 1,000 with strata 700 `"a"` / 300 `"b"`, `max_rows=100`: 100 sorted unique indices, 70 and 30 per stratum |
-| `test_subsample_rows_largest_remainder` | strata 1/1/1 of n = 3 with `max_rows=2`: the two earlier strata in sorted order get one row each |
-| `test_subsample_rows_missing_is_its_own_stratum` | `None` values form one stratum and are sampled in proportion |
+| `test_subsample_rows_keeps_stratum_proportions` | n = 1,000 with 700 `"a"` then 300 `"b"` in row order, `max_rows=100`: 100 sorted unique indices, 70 and 30 per stratum |
+| `test_subsample_rows_largest_remainder` | strata `["c", "a", "b"]` in row order, `max_rows=2`: the rows `[1, 2]` (strata `"a"` and `"b"`, the two earlier ones in sorted order) |
+| `test_subsample_rows_missing_is_its_own_stratum` | 60 `"a"` then 40 `None` in row order, `max_rows=10`: 6 rows of `"a"` and 4 of `None` |
 | `test_subsample_rows_is_seeded` | the same seed gives equal output; another seed differs |
-| `test_subsample_rows_returns_none_below_the_cap` | `n_rows <= max_rows` and `max_rows=None` give `None` |
+| `test_subsample_rows_returns_none_below_the_cap` | `n_rows == max_rows`, `n_rows < max_rows` and `max_rows=None` give `None` |
 | `test_hash_helpers` | `sha12("x") == hashlib.sha256(b"x").hexdigest()[:12]`; `stable_int` is stable; `rng_for` with equal arguments gives equal draws |
+| `test_as_int_accepts_numpy_integers` | `as_int(np.int64(3), "folds") == 3` and its type is `int`; `True`, `2.0` and `"2"`: `ValueError`; `minimum=2` refuses 1 |
+
+**Mutations.**
+
+| Mutation | Edit | Tests that must fail |
+|---|---|---|
+| `representation_unchecked` | `Representation.__post_init__` returns at its first line | `test_dense_array_is_counted_and_made_float`, `test_sparse_array_stays_sparse`, `test_non_finite_representation_is_refused`, `test_array_must_be_two_dimensional_and_numeric`, the three representation cases of `test_bad_labels_are_refused`, `test_target_seen_by_pipeline_is_normalized`, `test_meta_must_hold_scalars` |
+| `target_unchecked` | `Target.__post_init__` returns at its first line | the four target cases of `test_bad_labels_are_refused`, `test_missing_values_are_none_nan_or_empty_string`, `test_categorical_values_are_compared_as_strings`, `test_continuous_values_must_be_finite_numbers`, `test_groups_are_checked` |
+| `sparse_as_coo` | the sparse branch stores `array.tocoo()` instead of `array.tocsr()` | `test_sparse_array_stays_sparse`, `test_replace_is_idempotent` (a COO matrix cannot be indexed by rows in scipy 1.14) |
+| `check_inputs_lax` | `check_inputs` keeps the type checks, skips the others and returns `representations[0].n_rows` | `test_check_inputs_requires_equal_row_counts`, `test_check_inputs_requires_unique_names`, `test_check_inputs_refuses_an_unknown_seen_target`, `test_check_inputs_refuses_wrong_types_and_empty_lists` |
+| `subsample_first_rows` | `subsample_rows` returns `np.arange(max_rows)` when `max_rows is not None and n_rows >= max_rows`, else `None` | the five `test_subsample_rows_*` tests |
+| `helpers_wrong` | `sha12` keeps 16 hex digits; `as_int` accepts only `type(value) is int` | `test_hash_helpers`, `test_as_int_accepts_numpy_integers` |
+
+**Run.**
+- `uv run --frozen pytest tests/evals/test_inputs.py -q`: all pass.
+- The mutation check.
+- `uv run --frozen pytest tests/evals -q`: all pass.
+
+**Commit.** Stage only the five files. Read `git diff --cached` and search it for the forbidden
+words. Subject: `feat(evals): input dataclasses, the row subsample and the test package`. The body
+says what ran (the commands and the pass counts) and lists each mutation with the tests that
+failed. It ends with the two trailer lines of the task brief, after a blank line.
+
+### G1b. `folds.py`
+
+**Context.** `manylatents` is a public Python library. You build part of `manylatents.evals` v0.1,
+which benchmarks representations of the same rows against targets: a reader is fitted on the train
+rows of each fold and predicts the held-out rows. You build the fold assignment of a target:
+missing rows and rare classes removed, labels encoded, one fold vector per seed that never reads
+the labels, the split ids and the unreachable rows. G1a made `manylatents/evals/__init__.py` (a
+docstring only), `manylatents/evals/inputs.py` and the test package `tests/evals/` with a `synth`
+fixture in `conftest.py`. From `inputs.py` you use `Target`: its `values` are an object array of
+`str` labels with `None` where missing (categorical) or float64 with NaN (continuous); its
+`groups` are `None` or an object array of `str` ids; `missing()` gives a bool mask.
+
+**Environment and rules.**
+- The worktree root (given in the task brief), branch `feat/evals-v0.1` (already checked out).
+  The env `.venv` is ready. Run Python with `uv run --frozen ...`. Never pip, never
+  `uv pip install`, never `uv add`. Do not change `pyproject.toml`, `uv.lock` or any pin.
+- Package code imports only the standard library, numpy, scipy, pandas, scikit-learn, and
+  `manylatents.utils.exceptions`. Never torch, lightning, hydra, `manylatents.metrics`,
+  `manylatents.api`, `manylatents.evaluate`.
+- `from __future__ import annotations`; module docstrings; Google-style docstrings; lines of at
+  most 100 characters.
+- Tests: plain pytest functions, `np.random.default_rng(seed)`, at most 3,000 rows, no network,
+  each test under 5 s.
+- Mutation check: for each mutation below, copy the module to a scratch file outside the repo,
+  apply the mutation, run only its named tests with `-k`, see each of them fail, copy the module
+  back, and see all tests pass. If a named test does not fail, make the test stronger, or stop and
+  report. The commit body lists each mutation and the tests that failed.
+- No other group runs at the same time in this worktree.
+- Local work only. Never push, merge or open a pull request. Never `git add -f`. Never commit data
+  files. The repo is public: name no downstream project, app or person in any file. Before the
+  commit, search `git diff --cached` for the forbidden words given in the task brief.
+- If something is unclear or keeps growing, stop and report it. Do not guess.
+
+**Files.** Create `manylatents/evals/folds.py` and `tests/evals/test_folds.py`. Touch nothing
+else.
+
+**`folds.py`.**
+
+```python
+MIN_GROUPS = 3
+
+@dataclass(frozen=True, eq=False)
+class TargetDesign:
+    name: str
+    kind: str
+    role: str
+    source: str
+    rows: np.ndarray                      # int64 indices of the rows the target keeps, ascending
+    y: np.ndarray                         # categorical: int64 codes 0..K-1; continuous: float64
+    classes: tuple[str, ...] | None       # classes[code] is the label; sorted; None if continuous
+    groups: np.ndarray | None             # int64 group codes 0..G-1 of the kept rows, or None
+    n_rows: int                           # len(rows)
+    n_missing: int
+    removed_classes: tuple[str, ...]      # sorted
+    n_rows_rare: int                      # rows of the removed classes
+    n_rows_removed: int                   # n_missing + n_rows_rare
+    n_groups: int | None
+    n_classes: int | None
+    min_class_count: int | None
+    groups_per_class_min: int | None
+    unreachable_classes: tuple[str, ...]  # sorted; classes with an unreachable row in some seed
+    n_rows_unreachable: int | None        # categorical: the max over seeds; None if continuous
+    fold_scheme: str | None
+    n_folds: int | None
+    seeds: tuple[int, ...]
+    fold_vectors: tuple[np.ndarray, ...]  # one int64 vector of length n_rows per seed
+    split_ids: tuple[str, ...]            # one per seed
+    unavailable: str | None               # the reason when every cell of this target is unavailable
+
+def prepare_target(target: Target, *, folds: int, seeds: Sequence[int]) -> TargetDesign
+def group_folds(group_codes: np.ndarray, n_folds: int, seed: int) -> np.ndarray
+def split_id(fold: np.ndarray) -> str
+def unreachable_rows(y: np.ndarray, fold: np.ndarray) -> np.ndarray
+```
+
+Rules for `prepare_target`, in this order (design §4.2, D24, D25):
+1. `keep = ~target.missing()`. `n_missing` = rows removed here. Missing rows leave this target only.
+2. With groups: G = distinct group ids among the kept rows. If G < 3: unavailable,
+   `"fewer than 3 groups (G)"`. The fold count k = `min(folds, G)`. Without groups: k = `folds`.
+3. Categorical: a class with fewer kept rows than k is removed. Record `removed_classes` (sorted)
+   and `n_rows_rare` (D14). Then, with groups, recount G on the remaining rows. If G < 3:
+   unavailable, as in step 2. Set k = `min(k, G)`.
+4. Checks on the remaining rows: none left: unavailable `"no rows left"`. Categorical with fewer
+   than 2 classes: unavailable `"fewer than 2 classes (K)"`. Continuous with fewer than 2 distinct
+   values: unavailable `"the target is constant"`. Without groups and fewer rows than k:
+   unavailable `"fewer rows (n) than folds (k)"`.
+5. Encode. `classes` = sorted remaining labels. `y` = their int64 codes. Continuous `y` = float64.
+   Group codes = position of `str(id)` in the sorted distinct ids of the remaining rows.
+6. One fold vector per seed. It is made once and reused by every representation, reader and
+   permutation. No fold assignment reads the labels, because the null re-votes on these folds
+   with permuted labels (D24).
+   - With groups: `group_folds(groups, k, seed)`. `fold_scheme = "leave_one_group_out"` when
+     k == G, else `"group_kfold"`.
+   - Without groups (categorical or continuous): `KFold(n_splits=k, shuffle=True,
+     random_state=seed)`. For each `(i, (_, test))` of `split(np.zeros((n, 1)))`, set
+     `fold[test] = i`. `fold_scheme = "kfold"`. Do not use `StratifiedKFold`.
+7. `split_ids = tuple(split_id(f) for f in fold_vectors)`.
+8. Counts: `n_groups` (None without groups), `n_classes` = K, `min_class_count`,
+   `groups_per_class_min` = the smallest count of distinct groups over the classes (categorical
+   with groups only). Categorical, with or without groups: `masks = [unreachable_rows(y, f) for f
+   in fold_vectors]`, `n_rows_unreachable = max(int(m.sum()) for m in masks)`, and
+   `unreachable_classes` = the labels of the codes that occur in `y[m]` for some mask, sorted.
+   Continuous: `n_rows_unreachable = None`, `unreachable_classes = ()` (D25).
+9. An unavailable design keeps what is known (`rows`, `n_rows`, `n_missing`, removed classes,
+   `n_groups`) and has `fold_scheme = None`, `n_folds = None`, `fold_vectors = ()`,
+   `split_ids = ()`, `n_rows_unreachable = None`. Unknown counts are `None`.
+10. Reasons never contain the target name or a class label (D23).
+
+Rules for `group_folds` (label-free GroupKFold, D4). It has no label argument.
+- G = `group_codes.max() + 1`; the codes are 0..G−1. If `n_folds > G`: `ValueError`.
+- `sizes = np.bincount(group_codes, minlength=G)`.
+- `order = np.random.default_rng(seed).permutation(G)`, then
+  `order = order[np.argsort(-sizes[order], kind="stable")]`.
+- `load = np.zeros(n_folds, np.int64)`. For each g in `order`: `f = int(np.argmin(load))`,
+  `assign[g] = f`, `load[f] += sizes[g]`.
+- Returns `assign[group_codes]` as int64. When `n_folds == G`, each group is its own fold.
+
+`split_id(fold)` = `hashlib.sha256(np.ascontiguousarray(fold, dtype=np.int64).tobytes())
+.hexdigest()[:12]`.
+
+`unreachable_rows(y, fold)` (D25): `y` holds int codes 0..K−1, `fold` one fold per row. Row i is
+unreachable when no row outside its fold has class `y[i]`, that is, its class is absent from its
+training fold. Compute it with counts: `total = np.bincount(y, minlength=K)`; for each fold f,
+`in_f = np.bincount(y[fold == f], minlength=K)`, and a row of fold f is unreachable iff
+`in_f[y[i]] == total[y[i]]`. Returns a bool array of length n. It covers a class in one group and
+a class whose groups all fall in one fold.
 
 **Tests: `tests/evals/test_folds.py`.**
 
 | Test | Asserts |
 |---|---|
 | `test_no_group_is_in_train_and_test` | 12 groups, `folds=5`: for each fold, the groups of its test rows and the groups of its train rows do not intersect; folds are 0..4 and none is empty |
-| `test_group_folds_do_not_read_labels` | two categorical targets with the same groups and different labels (no removal) give equal fold vectors and split ids |
+| `test_group_folds_do_not_read_labels` | two categorical targets with the same 12 groups and different labels (class = group % 2, and class = group // 6; no removal) give equal fold vectors and split ids |
 | `test_group_folds_balance_and_seed` | 10 equal groups: seed 0 and seed 1 give different vectors, the same seed gives equal ones; for unequal sizes, the fold sizes differ by at most the largest group size |
 | `test_fewer_groups_than_folds_is_leave_one_group_out` | 4 groups, `folds=5`: `n_folds == 4`, `fold_scheme == "leave_one_group_out"`, each fold is one group |
 | `test_fewer_than_three_groups_is_unavailable` | 2 groups: `unavailable == "fewer than 3 groups (2)"`, `fold_vectors == ()` |
 | `test_removed_rows_can_leave_too_few_groups` | 3 groups, where one group holds only a rare class: after removal G = 2 and the design is unavailable |
 | `test_rare_class_is_removed_and_recorded` | no groups, `folds=5`, class `"r"` with 3 rows: `removed_classes == ("r",)`, `n_rows_rare == 3`, `"r" not in classes`, `n_rows_removed == n_missing + 3` |
-| `test_missing_rows_are_removed_for_this_target_only` | 4 missing values: `n_missing == 4` and `rows` skips exactly those indices |
-| `test_stratified_folds_without_groups` | the fold vector equals the one built from `StratifiedKFold(5, shuffle=True, random_state=seed)`; `fold_scheme == "stratified_kfold"` |
-| `test_kfold_for_a_continuous_target` | equals the `KFold` vector; `fold_scheme == "kfold"`; `classes is None` |
-| `test_split_id_is_the_sha256_prefix_of_the_fold_vector` | 12 hex digits, equal to the sha256 formula, one per seed, different for two seeds |
-| `test_unreachable_classes_are_classes_in_one_group` | class `"solo"` only in group `g0` (with at least `folds` rows): `unreachable_classes == ("solo",)`, `groups_per_class_min == 1` |
+| `test_missing_rows_are_removed_for_this_target_only` | a categorical target with 4 missing values: `n_missing == 4` and `rows` skips exactly those indices |
+| `test_folds_without_groups_do_not_read_labels` | two categorical targets without groups and with different labels, `seeds=(3,)`: equal fold vectors and split ids, equal to the vector built from `KFold(5, shuffle=True, random_state=3)`; `fold_scheme == "kfold"` |
+| `test_kfold_for_a_continuous_target` | `seeds=(3,)`: equals the `KFold(5, shuffle=True, random_state=3)` vector; `fold_scheme == "kfold"`; `classes is None`; `n_rows_unreachable is None` |
+| `test_split_id_is_the_sha256_prefix_of_the_fold_vector` | a target without groups, `seeds=(0, 1)`: 12 hex digits, equal to the sha256 formula, one per seed, different for the two seeds |
+| `test_unreachable_classes_are_classes_in_one_group` | 12 groups; classes `"a"` and `"b"` in every group; class `"solo"` only in group `g0` (at least `folds` rows): `unreachable_classes == ("solo",)`, `groups_per_class_min == 1`, `n_rows_unreachable` equals the row count of `"solo"` |
+| `test_unreachable_rows_by_fold` | `unreachable_rows(np.array([0, 0, 1, 1, 2, 2]), np.array([0, 1, 0, 1, 1, 1]))` is `[F, F, F, F, T, T]` |
 | `test_too_few_classes_is_unavailable` | one class: `"fewer than 2 classes (1)"`; a constant continuous target: `"the target is constant"` |
-| `test_design_counts` | `n_rows`, `n_classes`, `min_class_count`, `n_groups` match hand counts |
+| `test_design_counts` | a grouped categorical target: `n_rows`, `n_classes`, `min_class_count`, `n_groups`, `groups_per_class_min` match hand counts |
 | `test_reasons_do_not_name_the_target` | the unavailable reasons do not contain the target name or a class label |
 
-**Run.** `uv run --frozen pytest tests/evals -q`. All tests pass. Do the mutation check.
+**Mutations.**
 
-**Commit.** Stage only the seven files. Subject: `feat(evals): input dataclasses and fold
-assignment`. The body says what ran (the command and the pass count) and names the mutations.
-It ends with the two trailer lines of the task brief, after a blank line.
+| Mutation | Edit | Tests that must fail |
+|---|---|---|
+| `groups_ignored` | `prepare_target` treats every target as one without groups | `test_no_group_is_in_train_and_test`, `test_fewer_groups_than_folds_is_leave_one_group_out`, `test_fewer_than_three_groups_is_unavailable`, `test_removed_rows_can_leave_too_few_groups`, `test_unreachable_classes_are_classes_in_one_group`, `test_design_counts` |
+| `folds_read_labels` | a categorical target uses `StratifiedGroupKFold(n_splits=k, shuffle=True, random_state=seed)` with groups and `StratifiedKFold(n_splits=k, shuffle=True, random_state=seed)` without | `test_group_folds_do_not_read_labels`, `test_folds_without_groups_do_not_read_labels` |
+| `seed_ignored` | `group_folds` skips the seeded shuffle, and the branch without groups passes `random_state=0` for every seed | `test_group_folds_balance_and_seed`, `test_folds_without_groups_do_not_read_labels`, `test_kfold_for_a_continuous_target`, `test_split_id_is_the_sha256_prefix_of_the_fold_vector` |
+| `keeps_every_row` | steps 1 and 3 remove nothing: `keep` is all true, and no class is removed | `test_removed_rows_can_leave_too_few_groups`, `test_rare_class_is_removed_and_recorded`, `test_missing_rows_are_removed_for_this_target_only` |
+| `reasons_name_the_target` | each unavailable reason starts with `f"{target.name}: "` | `test_fewer_than_three_groups_is_unavailable`, `test_too_few_classes_is_unavailable`, `test_reasons_do_not_name_the_target` |
+| `unreachable_from_the_test_fold` | `unreachable_rows` compares the class of a row with its own test fold, not with its training fold | `test_unreachable_classes_are_classes_in_one_group`, `test_unreachable_rows_by_fold` |
+
+**Run.**
+- `uv run --frozen pytest tests/evals/test_folds.py -q`: all pass.
+- The mutation check.
+- `uv run --frozen pytest tests/evals -q`: all pass, including G1a's.
+
+**Commit.** Stage only the two files. Read `git diff --cached` and search it for the forbidden
+words. Subject: `feat(evals): label-free fold assignment and unreachable rows`. The body says what
+ran (the commands and the pass counts) and lists each mutation with the tests that failed. It ends
+with the two trailer lines of the task brief, after a blank line.
 
 ### G2. `measures.py`, `readers.py`
 
@@ -591,19 +712,36 @@ It ends with the two trailer lines of the task brief, after a blank line.
 which benchmarks representations of the same rows against targets. A reader is fitted on the train
 rows of each fold and predicts the test rows. A measure compares the pooled out-of-fold predictions
 with the truth. You build the four measures with their chance levels and the primary table, and the
-three built-in readers. G1 made `manylatents/evals/__init__.py` (a docstring only),
-`inputs.py`, `folds.py`, and the test package `tests/evals/` with a `synth` fixture in
-`tests/evals/conftest.py`: `synth.blobs(n=600, n_classes=3, dim=10, separation=6.0, seed=0)`
-returns `(X, y)` with labels `"c0"`.., `synth.noise(n=600, dim=10, seed=1)` returns X, and
-`synth.groups(n, n_groups, seed=2)` returns group ids. Your modules do not import G1's modules.
+three built-in readers. G1a made `manylatents/evals/__init__.py` (a docstring only), `inputs.py`,
+and the test package `tests/evals/` with a `synth` fixture in `tests/evals/conftest.py`:
+`synth.blobs(n=600, n_classes=3, dim=10, separation=6.0, seed=0)` returns `(X, y)` with labels
+`"c0"`.., `synth.noise(n=600, dim=10, seed=1)` returns X, and `synth.groups(n, n_groups, seed=2)`
+returns group ids. G1b made `folds.py`. Your modules do not import G1a's or G1b's modules.
 
-**Environment and rules.** The same as G1: repo `/Users/cmvcordova/code/lrw/manylatents-evals`,
-branch `feat/evals-v0.1`, `uv run --frozen`, no pip, no dependency changes. Package code imports
-only the standard library, numpy, scipy, pandas, scikit-learn, and `manylatents.utils.exceptions`
-(`MeasurementUnavailable`, a `ValueError` subclass). Style: `from __future__ import annotations`,
-docstrings, lines of at most 100 characters. Tests: at most 3,000 rows, no network. Mutation check
-per test. Local commits only, no `git add -f`, no data files, no downstream names in any file.
-If something is unclear or keeps growing, stop and report it.
+**Environment and rules.**
+- The worktree root (given in the task brief), branch `feat/evals-v0.1` (already checked out).
+  The env `.venv` is ready. Run Python with `uv run --frozen ...`. Never pip, never
+  `uv pip install`, never `uv add`. Do not change `pyproject.toml`, `uv.lock` or any pin.
+- Package code imports only the standard library, numpy, scipy, pandas, scikit-learn, and
+  `manylatents.utils.exceptions` (`MeasurementUnavailable`, a `ValueError` subclass).
+- `from __future__ import annotations`; module docstrings; Google-style docstrings; lines of at
+  most 100 characters.
+- Tests: plain pytest functions, `np.random.default_rng(seed)`, at most 3,000 rows, no network,
+  each test under 5 s.
+- Expected warnings: on this machine (numpy 2.2.6, macOS), a matrix product can emit
+  RuntimeWarnings ("divide by zero", "overflow" or "invalid value encountered in matmul") while
+  the results are finite. A `LogisticRegression` fit can emit dozens of them. They are expected and
+  are not a fault. Only `ConvergenceWarning` is counted (D21). The pytest warnings summary lists
+  the re-emitted warnings; that is expected too.
+- Mutation check: for each mutation below, copy the module to a scratch file outside the repo,
+  apply the mutation, run only its named tests with `-k`, see each of them fail, copy the module
+  back, and see all tests pass. If a named test does not fail, make the test stronger, or stop and
+  report. The commit body lists each mutation and the tests that failed.
+- No other group runs at the same time in this worktree.
+- Local work only. Never push, merge or open a pull request. Never `git add -f`. Never commit data
+  files. The repo is public: name no downstream project, app or person in any file. Before the
+  commit, search `git diff --cached` for the forbidden words given in the task brief.
+- If something is unclear or keeps growing, stop and report it. Do not guess.
 
 **Files.** Create `manylatents/evals/measures.py`, `manylatents/evals/readers.py`,
 `tests/evals/test_measures.py`, `tests/evals/test_readers.py`. Touch nothing else.
@@ -723,10 +861,12 @@ Rules for folds and fitting:
 - `knn_predict`: categorical: for each test row, count the codes of its neighbours
   (`counts[np.arange(n_test), y[nb[:, j]]] += 1` over j) and take `counts.argmax(axis=1)`. On a tie
   this is the smallest code, which equals `KNeighborsClassifier`. Continuous: the mean of the
-  neighbour values (equals `KNeighborsRegressor`). `n_classes` defaults to `y.max() + 1`. Output
-  int64 (categorical) or float64, pooled over folds.
+  neighbour values (equals `KNeighborsRegressor`). `n_classes` defaults to `y.max() + 1`. The
+  output is in row order: it has one entry per row (n = the total of the test rows over the
+  folds), and `out[test_rows[f]]` holds the votes of fold f. It is int64 (categorical) or float64
+  (continuous). G4b compares it with label vectors in row order.
 - D5: the result of `knn_predict` with any label vector equals a refit of
-  `make_estimator("knn", ...)` with those labels in every fold. The null in G4 relies on it.
+  `make_estimator("knn", ...)` with those labels in every fold. The null in G4b relies on it.
 - `make_estimator`:
 
   | Reader | Categorical | Continuous |
@@ -744,11 +884,12 @@ Rules for folds and fitting:
     sparse=sparse)`), fit it on `X[train], y[train]` inside
     `warnings.catch_warnings(record=True)` with `simplefilter("always")`, count the fold if any
     caught warning is a `sklearn.exceptions.ConvergenceWarning` (D21), re-emit the other caught
-    warnings with `warnings.warn(w.message, w.category)`, and predict `X[test]`.
+    warnings with `warnings.warn(w.message, w.category)`, and predict `X[test]`. Put the
+    predictions of fold f at its test rows.
   - A prediction must have shape `(n_test,)`, else `ValueError`. Categorical predictions become
     int64. Continuous predictions become float64; a non-finite value raises
     `MeasurementUnavailable("the reader returned non-finite predictions")`.
-- `reader_params` (JSON-able; G4 dumps it with `sort_keys=True`):
+- `reader_params` (JSON-able; G4b dumps it with `sort_keys=True`):
   - `baseline`: `{"model": "DummyClassifier", "strategy": "most_frequent"}` or
     `{"model": "DummyRegressor", "strategy": "mean"}`.
   - `knn`: `{"model": "KNeighborsClassifier" | "KNeighborsRegressor", "n_neighbors": n_neighbors
@@ -756,7 +897,7 @@ Rules for folds and fitting:
   - `linear`: `{"model": "LogisticRegression", "max_iter": 1000, "scaler": ...}` or
     `{"model": "Ridge", "alpha": 1.0, "scaler": ...}`.
   - custom: `{"factory": f"{module}.{qualname}"}` (fall back to `repr(factory)`).
-- Messages never contain a target name or a class label (D23).
+- `MeasurementUnavailable` reasons never contain a target name or a class label (D23).
 
 **Tests: `tests/evals/test_measures.py`.**
 
@@ -768,8 +909,8 @@ Rules for folds and fitting:
 | `test_r2_matches_sklearn_and_is_not_clipped` | equal to `r2_score`; a bad prediction gives a value below 0 |
 | `test_constant_vectors_are_unavailable` | spearman with a constant prediction or truth, and r2 with a constant truth: `MeasurementUnavailable` |
 | `test_non_finite_and_empty_inputs` | NaN in continuous input and empty input: `MeasurementUnavailable`; unequal lengths: `ValueError` |
-| `test_chance_levels` | balanced accuracy chance is `1/3` for 3 classes in `y_true`; macro_f1 `None`; spearman and r2 `0.0` |
-| `test_constant_predictor_scores_chance` | predicting one class gives balanced accuracy `1/K` exactly |
+| `test_chance_levels` | balanced accuracy chance is `1/3` for `y_true` with codes 0, 1 and 3 (code 2 absent); macro_f1 `None`; spearman and r2 `0.0` |
+| `test_constant_predictor_scores_chance` | `y_true` with codes 0, 2 and 3 only (as in a resample that lacks code 1): predicting code 0 for every row gives balanced accuracy `1/3` exactly |
 | `test_primary_table` | `PRIMARY` as above; `is_primary("categorical", "knn", "balanced_accuracy")` is true; `("linear", "balanced_accuracy")` and `("knn", "macro_f1")` are false |
 | `test_measures_for_kind` | the order of the names per kind; an unknown kind: `ValueError` |
 
@@ -777,47 +918,74 @@ Rules for folds and fitting:
 
 | Test | Asserts |
 |---|---|
-| `test_resolve_default_readers` | the default tuple gives three built-in specs in order |
+| `test_resolve_default_readers` | the default tuple gives three built-in specs in order; `("linear", "knn")` gives two specs in that order |
 | `test_resolve_refuses_bad_readers` (parametrized) | a bare `"knn"`, an unknown name, duplicates, an empty tuple, a custom factory named `"knn"`, a `None` value under an unknown name: `ValueError` |
 | `test_custom_factory_gets_kind_and_seed` | a recording factory is called with `("categorical", 7)` once per fold; `builtin` is false |
-| `test_knn_matches_sklearn_classifier` | blobs n = 300, a 5-fold stratified fold vector: `out_of_fold(knn)` equals the pooled per-fold `make_estimator("knn", ...).fit(...).predict(...)` |
+| `test_knn_matches_sklearn_classifier` | blobs n = 300 with `separation=1.5` (so that votes are close), a 5-fold `KFold` vector: `out_of_fold(knn)` equals the pooled per-fold `make_estimator("knn", ...).fit(...).predict(...)` |
 | `test_knn_matches_sklearn_regressor` | the same for a continuous target, with `np.allclose` |
 | `test_knn_revote_with_permuted_labels_equals_refit` | for 3 seeded permutations of y: `knn_predict(neighbors, y_perm, ...)` equals the refit pipeline on `y_perm` (D5) |
 | `test_knn_size_is_capped` | n = 12 with 3 folds: train folds of 8 give k = 7; `n_neighbors == 7` |
 | `test_knn_on_wide_sparse_is_unavailable` | a sparse 50 × 1001 matrix: `MeasurementUnavailable` matching `"reduced representation"` |
 | `test_knn_sparse_equals_dense` | a sparse 200 × 50 matrix and its dense copy give equal knn predictions |
 | `test_linear_accepts_sparse` | a sparse 200 × 50 matrix: `linear` runs and gives one prediction per row |
-| `test_every_row_is_predicted_once` | pooled predictions have length n; the test rows of the folds cover 0..n−1 once |
+| `test_every_row_is_predicted_once` | for `baseline` and `linear` on a shuffled fold vector: pooled predictions have length n and equal the per-fold predictions put back at their test rows; the test rows of the folds cover 0..n−1 once |
 | `test_single_class_training_fold_predicts_that_class` | 3 folds where fold 2 holds all rows of class B: for `linear`, fold 2 is predicted as class A and `single_class_folds == 1` |
-| `test_baseline_predicts_most_frequent_and_mean` | categorical: the most frequent train class per fold; continuous: the train mean per fold |
+| `test_baseline_predicts_most_frequent_and_mean` | categorical: the most frequent train class per fold; continuous: the train mean of each fold, at the test rows of that fold |
 | `test_convergence_warnings_are_counted` | a custom factory returning `LogisticRegression(max_iter=1)`: `convergence_warning_folds` equals the fold count |
 | `test_reader_params_are_json` | `json.dumps` works for every reader and kind; knn holds `n_neighbors`; a custom reader holds `factory` |
 | `test_sparse_input_is_not_densified` | a `scipy.sparse.csr_matrix` subclass whose `toarray` and `todense` raise `AssertionError`, through `baseline` and `linear`: no assertion fires |
 
-**Run.** `uv run --frozen pytest tests/evals -q`. All tests pass, including G1's. Do the mutation
-check.
+**Mutations.**
 
-**Commit.** Stage only the four files. Subject: `feat(evals): measures with chance levels, and the
-readers`. The body says what ran (command and pass count) and names the mutations. It ends with the
-two trailer lines of the task brief, after a blank line.
+| Mutation | Edit | Tests that must fail |
+|---|---|---|
+| `measure_formulas` | `balanced_accuracy` and `macro_f1` average over every code 0..M−1 (M = 1 + the largest code in either input), and a code absent from `y_true` counts 0; `spearman` is the Pearson correlation of the raw values; `r2` is clipped at 0 | `test_balanced_accuracy_matches_sklearn`, `test_macro_f1_matches_sklearn_over_the_true_classes`, `test_spearman_matches_scipy_with_ties`, `test_r2_matches_sklearn_and_is_not_clipped`, `test_constant_predictor_scores_chance` |
+| `measure_checks_and_tables` | every input check of the four measures is removed (length, empty, non-finite, constant); the chance of `balanced_accuracy` is `1 / (int(y_true.max()) + 1)`; `PRIMARY["categorical"]` is `("linear", "balanced_accuracy")`; `measures_for` returns `()` for an unknown kind | `test_constant_vectors_are_unavailable`, `test_non_finite_and_empty_inputs`, `test_chance_levels`, `test_primary_table`, `test_measures_for_kind` |
+| `reader_registry` | `resolve_readers` drops every check and sorts the specs by name; `ReaderSpec.builtin` is always true | `test_resolve_default_readers`, `test_resolve_refuses_bad_readers`, `test_custom_factory_gets_kind_and_seed`, `test_reader_params_are_json` |
+| `knn_leak` | `knn_neighbors` fits the scaler and the neighbour search on all rows, so a test row can be its own neighbour; `knn_size` returns `KNN_NEIGHBORS` without the cap | `test_knn_matches_sklearn_classifier`, `test_knn_matches_sklearn_regressor`, `test_knn_revote_with_permuted_labels_equals_refit`, `test_knn_size_is_capped` |
+| `fold_loop` | for the readers other than `knn`, `out_of_fold` concatenates the per-fold predictions in fold order instead of putting them at their test rows; the single-class rule (D13) is removed; warnings are neither caught nor counted | `test_every_row_is_predicted_once`, `test_single_class_training_fold_predicts_that_class`, `test_baseline_predicts_most_frequent_and_mean`, `test_convergence_warnings_are_counted` |
+| `sparse_scaling` | every scaler uses `with_mean=True`, and the guard for sparse input with more than 1,000 columns is removed | `test_knn_on_wide_sparse_is_unavailable`, `test_knn_sparse_equals_dense`, `test_linear_accepts_sparse`, `test_sparse_input_is_not_densified` |
+
+**Run.**
+- `uv run --frozen pytest tests/evals/test_measures.py tests/evals/test_readers.py -q`: all pass.
+- The mutation check.
+- `uv run --frozen pytest tests/evals -q`: all pass, including G1a's and G1b's.
+
+**Commit.** Stage only the four files. Read `git diff --cached` and search it for the forbidden
+words. Subject: `feat(evals): measures with chance levels, and the readers`. The body says what ran
+(the commands and the pass counts) and lists each mutation with the tests that failed. It ends with
+the two trailer lines of the task brief, after a blank line.
 
 ### G3. `resample.py`, `null.py`
 
 **Context.** `manylatents` is a public Python library. You build part of `manylatents.evals` v0.1,
 which benchmarks representations of the same rows against targets. Each cell (representation,
 target, reader, measure) has a value. You build (1) the bootstrap that gives each value an interval
-and gives two cells of one target a paired difference, and (2) the permutation null and the
-decision of a primary cell. Both work on row indices and target vectors only; they do not fit
-readers. G1 made `manylatents/evals/__init__.py` (a docstring only), `inputs.py`, `folds.py`, and
-`tests/evals/` with a `synth` fixture. Your modules do not import G1's or G2's modules.
+and gives two cells of one target a paired difference, and (2) the permutation null, the smallest
+attainable p and the decision of a primary cell. Both work on row indices and target vectors only;
+they do not fit readers. G1a made `manylatents/evals/__init__.py` (a docstring only), `inputs.py`,
+and `tests/evals/` with a `synth` fixture. G1b and G2 made `folds.py`, `measures.py` and
+`readers.py`. Your modules do not import them.
 
-**Environment and rules.** The same as G1: repo `/Users/cmvcordova/code/lrw/manylatents-evals`,
-branch `feat/evals-v0.1`, `uv run --frozen`, no pip, no dependency changes. Package code imports
-only the standard library, numpy, scipy, pandas, scikit-learn, and `manylatents.utils.exceptions`
-(`MeasurementUnavailable`, a `ValueError` subclass). Style: `from __future__ import annotations`,
-docstrings, lines of at most 100 characters. Tests: at most 3,000 rows, no network. Mutation check
-per test. Local commits only, no `git add -f`, no data files, no downstream names in any file.
-If something is unclear or keeps growing, stop and report it.
+**Environment and rules.**
+- The worktree root (given in the task brief), branch `feat/evals-v0.1` (already checked out).
+  The env `.venv` is ready. Run Python with `uv run --frozen ...`. Never pip, never
+  `uv pip install`, never `uv add`. Do not change `pyproject.toml`, `uv.lock` or any pin.
+- Package code imports only the standard library, numpy, scipy, pandas, scikit-learn, and
+  `manylatents.utils.exceptions` (`MeasurementUnavailable`, a `ValueError` subclass).
+- `from __future__ import annotations`; module docstrings; Google-style docstrings; lines of at
+  most 100 characters.
+- Tests: plain pytest functions, `np.random.default_rng(seed)`, at most 3,000 rows, no network,
+  each test under 5 s.
+- Mutation check: for each mutation below, copy the module to a scratch file outside the repo,
+  apply the mutation, run only its named tests with `-k`, see each of them fail, copy the module
+  back, and see all tests pass. If a named test does not fail, make the test stronger, or stop and
+  report. The commit body lists each mutation and the tests that failed.
+- No other group runs at the same time in this worktree.
+- Local work only. Never push, merge or open a pull request. Never `git add -f`. Never commit data
+  files. The repo is public: name no downstream project, app or person in any file. Before the
+  commit, search `git diff --cached` for the forbidden words given in the task brief.
+- If something is unclear or keeps growing, stop and report it. Do not guess.
 
 **Files.** Create `manylatents/evals/resample.py`, `manylatents/evals/null.py`,
 `tests/evals/test_resample.py`, `tests/evals/test_null.py`. Touch nothing else.
@@ -849,12 +1017,14 @@ Rules (design §4.5):
   cells is paired. The caller passes `rng`.
 - `draw_bootstrap`: `n_boot` is an int of at least 10, else `ValueError`. `n_rows >= 1`.
   - Without groups: unit `"rows"`, `draws = rng.integers(0, n_rows, size=(n_boot, n_rows),
-    dtype=np.int64).astype(np.int32)`, `unit_rows = None`.
+    dtype=np.int32)`, `unit_rows = None`. Draw as int32 directly; an int64 draw followed by
+    `.astype` makes a copy twice the size.
   - With groups (codes 0..G−1): unit `"groups"`. `unit_rows[g] = np.flatnonzero(group_codes ==
-    g)`. `draws = rng.integers(0, G, size=(n_boot, G), dtype=np.int64).astype(np.int32)`. A
-    resample takes all rows of each drawn group.
+    g)`. `draws = rng.integers(0, G, size=(n_boot, G), dtype=np.int32)`. A resample takes all rows
+    of each drawn group.
   - The docstring states the memory: n_boot × n_rows × 4 bytes for unit `"rows"` (200 MB at
-    1,000 × 50,000).
+    1,000 × 50,000). `run_benchmark` holds one bootstrap per target for the whole run, so its total
+    is targets × n_boot × n_rows × 4 bytes.
 - `rows(b)`: `"rows"` gives `draws[b]` as int64. `"groups"` gives
   `np.concatenate([unit_rows[g] for g in draws[b]])`.
 - `resampled(stat, boot)`: `stat(boot.rows(b))` for each b, as a float64 array. Every resample
@@ -879,7 +1049,7 @@ class PermutationPlan:
     exact: bool
     values: np.ndarray       # (m, n) permuted target vectors in row space, input dtype
     n_permutations: int      # m
-    min_attainable_p: float  # 1 / (m + 1)
+    min_p_bound: float       # 1 / (m + 1): the smallest p before ties (D1, D6)
     note: str | None         # "group_sizes_unequal" or None
 
 def permutation_unit(values: np.ndarray, group_codes: np.ndarray | None) -> str
@@ -887,16 +1057,18 @@ def count_arrangements(blocks: Sequence[np.ndarray], cap: int) -> int | None
 def plan_permutations(values: np.ndarray, group_codes: np.ndarray | None, n_permutations: int,
                       rng: np.random.Generator) -> PermutationPlan
 def p_value(observed: float, null: np.ndarray) -> float
+def compute_min_attainable_p(observed: float, null: np.ndarray, *, exact: bool) -> float
 def null_summary(null: np.ndarray) -> dict[str, float | None]
 def decide(*, primary: bool, role: str, descriptive: bool, status: str,
            p_value: float | None, min_attainable_p: float | None, ci_high: float | None,
-           null_mean: float | None, alpha: float, margin: float) -> str
+           null_mean: float | None, n_rows_unreachable: int | None, alpha: float,
+           margin: float) -> str
 ```
 
 `values` is the kept target vector (int codes or floats). `group_codes` are int codes 0..G−1, or
 `None`.
 
-Rules (design §4.6):
+Rules (design §4.6, D1, D6, D10, D16, D25):
 - `permutation_unit`: no groups: `"rows"`. Groups, and every group holds one distinct value:
   `"groups"`. Groups otherwise: `"within_groups"`.
 - Blocks: `"rows"`: `[values]`. `"groups"`: `[L]`, where `L[g]` is the value of group g.
@@ -923,28 +1095,39 @@ Rules (design §4.6):
     `"groups"`: `L[rng.permutation(G)][group_codes]`. `"within_groups"`: a copy where, for each g
     in order, `out[rows_g] = values[rows_g][rng.permutation(len(rows_g))]`. A draw may repeat the
     observed vector; that is allowed.
-  - `min_attainable_p = 1 / (m + 1)`. For an exact plan this is 1/count, the exact minimum.
+  - `min_p_bound = 1 / (m + 1)`. For an exact plan this is 1/count. It is not the smallest p that
+    an arrangement can get when arrangements tie; `compute_min_attainable_p` gives that.
 - `p_value(observed, null)`: m = `len(null)` (at least 1, else `ValueError`).
   `b = int(np.sum(null >= observed - 1e-12))`, the permutations at least as good as the observed
   value. Returns `(b + 1) / (m + 1)`. The test is one-sided; larger is better for all four
   measures.
+- `compute_min_attainable_p(observed, null, *, exact)` (D1): m = `len(null)` (at least 1, else
+  `ValueError`). Not exact: `1 / (m + 1)`. Exact: `stats = np.append(null, observed)`,
+  `top = stats.max()`, and the result is `int(np.sum(stats >= top - 1e-12)) / stats.size`. For an
+  exact plan, the observed value and the null together are the statistics of all arrangements, so
+  this is the p of the best arrangement, the smallest p that any arrangement can get. Balanced
+  accuracy does not change when class labels are swapped, so with equal class counts several
+  arrangements tie the best one. The value depends only on the set of all arrangement statistics,
+  so a gate on it keeps the test valid.
 - `null_summary(null)`: `{"null_mean": mean, "null_sd": std ddof 1 (None when m < 2),
   "null_quantile": np.percentile(null, 95)}` as floats (D8).
-- `decide`, in this order (D10, D1, D16):
+- `decide`, in this order (D10):
 
   | Step | Condition | Decision |
   |---|---|---|
   | 1 | not `primary` | `reported` |
   | 2 | `descriptive` (the target was seen by the pipeline of the representation, or `source` is `derived`) | `descriptive` |
   | 3 | `status != "ok"`, or any of `p_value`, `min_attainable_p`, `ci_high`, `null_mean` is `None` | `not_decidable` |
-  | 4 | `min_attainable_p >= alpha` | `not_decidable` |
-  | 5 | role `signal` | `above_null` if `p_value <= alpha`, else `not_above_null` |
-  | 6 | role `nuisance` | `below_margin` if `ci_high - null_mean < margin`, else `not_below_margin` |
+  | 4 | `min_attainable_p > alpha` | `not_decidable` |
+  | 5 | role `nuisance` and `n_rows_unreachable` is not `None` and above 0 | `not_decidable` |
+  | 6 | role `signal` | `above_null` if `p_value <= alpha`, else `not_above_null` |
+  | 7 | role `nuisance` | `below_margin` if `ci_high - null_mean < margin`, else `not_below_margin` |
 
-  Step 4 uses `>=`, not the `>` of design §4.6. This is decision D1 of the plan: the design's
-  own test (six groups, two classes of three, 20 arrangements, `min_attainable_p = 0.05`) expects
-  `not_decidable` at `alpha = 0.05`. Put a comment at step 4 that says so.
-- Messages never contain a target name or a class label.
+  Step 4 is the rule of design §4.6. The caller passes the value of `compute_min_attainable_p`, so
+  an exact plan counts ties (D1). Step 5 is D25. Step 7 uses the 97.5th percentile, so it is a
+  one-sided 97.5% bound whatever `alpha` is (D16). Put a comment at steps 4, 5 and 7 that names the
+  decision.
+- `MeasurementUnavailable` reasons never contain a target name or a class label (D23).
 
 **Tests: `tests/evals/test_resample.py`.**
 
@@ -965,55 +1148,79 @@ Rules (design §4.6):
 |---|---|
 | `test_permutation_unit` | no groups: `"rows"`; constant within each group: `"groups"`; mixed within a group: `"within_groups"` |
 | `test_six_groups_in_two_classes_have_twenty_arrangements` | `count_arrangements([np.array([0, 0, 0, 1, 1, 1])], cap=99) == 20`; `cap=10` gives `None` |
-| `test_count_handles_large_blocks` | 3,000 rows of 2 classes with `cap=99` returns `None` quickly |
-| `test_exact_plan_lists_every_other_arrangement_once` | 6 groups × 4 rows, classes 3/3, constant within groups, `n_permutations=99`: `exact`, `n_permutations == 19`, `min_attainable_p == 0.05`, the 19 vectors are distinct, none equals the observed, each is constant within groups with 3 groups per class |
-| `test_random_plan_when_arrangements_exceed_the_cap` | 200 rows without groups: not exact, `n_permutations == 99`, `min_attainable_p == 0.01`, each vector has the multiset of the observed |
+| `test_count_handles_large_blocks` | 3,000 rows of 2 classes with `cap=99` returns `None` in under 0.5 s; two blocks of `[0, 0, 0, 1, 1, 1]` give 400 with `cap=400` and `None` with `cap=399` |
+| `test_exact_plan_lists_every_other_arrangement_once` | 6 groups × 4 rows, classes 3/3, constant within groups, `n_permutations=99`: `exact`, `n_permutations == 19`, `min_p_bound == 0.05`, the 19 vectors are distinct, none equals the observed, each is constant within groups with 3 groups per class |
+| `test_random_plan_when_arrangements_exceed_the_cap` | 200 rows without groups: not exact, `n_permutations == 99`, `min_p_bound == 0.01`, each vector has the multiset of the observed |
 | `test_within_groups_plan_keeps_each_group_multiset` | for each vector and group, the sorted values of the group equal the observed ones |
 | `test_group_plan_notes_unequal_sizes` | unequal group sizes: `note == "group_sizes_unequal"`; equal sizes: `None` |
-| `test_one_arrangement_is_unavailable` | all values equal: `MeasurementUnavailable` |
+| `test_one_arrangement_is_unavailable` | 50 equal values without groups: `MeasurementUnavailable` |
 | `test_plan_is_seeded` | equal rngs give equal `values` |
 | `test_p_value_formula` | observed 0.9 with 99 nulls of 0.1: p = 0.01; with 99 nulls of 0.95: p = 1.0; a null equal to the observed counts as at least as good |
+| `test_min_attainable_p_counts_ties_in_an_exact_plan` | 19 null values with one 1.0 and the rest below: observed 1.0 with `exact=True` gives 0.1 (2 of 20 tie the best); observed 0.5 with the same null and `exact=True` gives 0.05; `exact=False` gives `1/20` whatever the ties |
 | `test_null_summary` | mean, ddof-1 sd and 95th percentile match numpy; one value gives `null_sd is None` |
-| `test_decide_signal` | p = 0.01 with min p 0.01: `above_null`; p = 0.2: `not_above_null` |
+| `test_decide_signal` | p = 0.01 with min p 0.01: `above_null`; p = 0.05 at alpha 0.05: `above_null`; p = 0.2: `not_above_null` |
 | `test_decide_nuisance_margin` | `ci_high - null_mean = 0.03`: `below_margin`; `= 0.05`: `not_below_margin` (strict) |
-| `test_decide_min_p_at_alpha_is_not_decidable` | min p 0.05 with alpha 0.05: `not_decidable`; min p 0.01: decided |
+| `test_decide_min_p_above_alpha_is_not_decidable` | min p 0.1 with alpha 0.05: `not_decidable`; min p 0.05 with alpha 0.05: decided (the `>` of design §4.6) |
 | `test_decide_missing_parts_are_not_decidable` | each of `p_value`, `ci_high`, `null_mean` set to `None`, and `status="unavailable"`: `not_decidable` |
 | `test_decide_descriptive_comes_before_not_decidable` | `descriptive=True` with everything missing: `descriptive` |
 | `test_decide_non_primary_is_reported` | `primary=False`: `reported`, whatever the other arguments are |
+| `test_decide_nuisance_with_unreachable_rows_is_not_decidable` | role `nuisance` with `n_rows_unreachable=5` and `ci_high - null_mean = 0.0`: `not_decidable`; with 0 or `None`: `below_margin`; role `signal` with `n_rows_unreachable=5` and p 0.01: `above_null` |
 
-**Run.** `uv run --frozen pytest tests/evals -q`. All tests pass, including G1's. Do the mutation
-check.
+**Mutations.**
 
-**Commit.** Stage only the four files. Subject: `feat(evals): paired bootstrap intervals and the
-permutation null`. The body says what ran (command and pass count) and names the mutations. It
+| Mutation | Edit | Tests that must fail |
+|---|---|---|
+| `bootstrap_draws` | `draw_bootstrap` draws rows also when groups are given (unit `"rows"`), uses dtype int64, and drops the `n_boot >= 10` check | `test_row_bootstrap_shape_and_seed`, `test_group_bootstrap_takes_whole_groups`, `test_n_boot_must_be_at_least_ten` |
+| `interval_rules` | `percentile_interval` uses the 5th and 95th percentiles and ddof 0; `paired_interval` returns the unpaired interval `(low_a − high_b, high_a − low_b, se_a + se_b)`; `resampled` skips a resample that raises or gives NaN; `interval_note` uses `n_groups <= 10` | `test_percentile_interval_and_se`, `test_paired_interval_is_the_interval_of_differences`, `test_paired_difference_is_tighter_with_shared_resamples`, `test_failing_resample_is_unavailable`, `test_few_groups_note` |
+| `count_rules` | `count_arrangements` uses the first block only and leaves out the repeated values (the product of `len(block)!`) | `test_six_groups_in_two_classes_have_twenty_arrangements`, `test_count_handles_large_blocks`, `test_exact_plan_lists_every_other_arrangement_once`, `test_one_arrangement_is_unavailable` |
+| `plan_ignores_groups_and_rng` | `permutation_unit` returns `"rows"` whatever `group_codes` is, and the random plan draws from `np.random.default_rng()` instead of `rng` | `test_permutation_unit`, `test_exact_plan_lists_every_other_arrangement_once`, `test_within_groups_plan_keeps_each_group_multiset`, `test_group_plan_notes_unequal_sizes`, `test_plan_is_seeded` |
+| `p_and_bounds` | `p_value` counts only strictly better permutations (`null > observed`); `min_p_bound` is `1 / m`; `null_summary` uses ddof 0; `compute_min_attainable_p` returns `1 / (m + 1)` also for an exact plan | `test_exact_plan_lists_every_other_arrangement_once`, `test_random_plan_when_arrangements_exceed_the_cap`, `test_p_value_formula`, `test_min_attainable_p_counts_ties_in_an_exact_plan`, `test_null_summary` |
+| `decide_table` | in `decide`: step 1 is removed; steps 2 and 3 change places; step 3 checks only `status`; step 4 uses `>=`; step 5 is removed; step 6 uses `p_value < alpha`; step 7 uses `<=` | the seven `test_decide_*` tests |
+
+**Run.**
+- `uv run --frozen pytest tests/evals/test_resample.py tests/evals/test_null.py -q`: all pass.
+- The mutation check.
+- `uv run --frozen pytest tests/evals -q`: all pass, including the earlier groups'.
+
+**Commit.** Stage only the four files. Read `git diff --cached` and search it for the forbidden
+words. Subject: `feat(evals): paired bootstrap intervals and the permutation null`. The body says
+what ran (the commands and the pass counts) and lists each mutation with the tests that failed. It
 ends with the two trailer lines of the task brief, after a blank line.
 
-### G4. `run.py`, `result.py`, `__init__.py`
+### G4a. `result.py`
 
 **Context.** `manylatents` is a public Python library. `manylatents.evals` v0.1 benchmarks
-representations of the same rows against targets with one call, `run_benchmark`. G1 to G3 built
-the parts. You build the loop that joins them, the result rows and comparisons, the manifest, the
-writer with `anonymize`, and the package exports. The tests use the `synth` fixture of
-`tests/evals/conftest.py`: `synth.blobs(n=600, n_classes=3, dim=10, separation=6.0, seed=0)` gives
-`(X, y)` with labels `"c0"`..; `synth.noise(n=600, dim=10, seed=1)` gives X;
-`synth.groups(n, n_groups, seed=2)` gives ids `"g0"`..; `synth.grouped_classes(n_groups=6,
-rows_per_group=40, n_classes=2, dim=8, separation=6.0, seed=0)` gives `(X, y, groups)` with the
-target constant within each group (group g has class g % n_classes).
+representations of the same rows against targets with one call, `run_benchmark`. Its result is a
+list of long rows (one per representation, target, reader and measure), a list of paired
+comparisons, and a manifest. You build `result.py`: the constants, the field lists, the ids, the
+fingerprint, the manifest, `anonymized` and the writer. G4b then builds the loop that fills these
+rows. Your tests use hand-built rows; they do not call `run_benchmark`. G1a made `inputs.py`
+(`Representation`, `sha12`) and the test package.
 
-**Environment and rules.** The same as G1: repo `/Users/cmvcordova/code/lrw/manylatents-evals`,
-branch `feat/evals-v0.1`, `uv run --frozen`, no pip, no dependency changes. Package code imports
-only the standard library, numpy, scipy, pandas, scikit-learn, `manylatents` (for
-`manylatents.__version__`; its `__init__` imports no torch) and `manylatents.utils.exceptions`
-(`MeasurementUnavailable`). Style: `from __future__ import annotations`, docstrings, lines of at
-most 100 characters. Tests: at most 3,000 rows, no network, under 5 s each. Never run a benchmark
-above 10,000 rows on this laptop. Mutation check per test. Local commits only, no `git add -f`, no
-data files, no downstream names in any file. If something is unclear or keeps growing, stop and
-report it.
+**Environment and rules.**
+- The worktree root (given in the task brief), branch `feat/evals-v0.1` (already checked out).
+  The env `.venv` is ready. Run Python with `uv run --frozen ...`. Never pip, never
+  `uv pip install`, never `uv add`. Do not change `pyproject.toml`, `uv.lock` or any pin.
+- Package code imports only the standard library, numpy, scipy, pandas, scikit-learn,
+  `manylatents` (for `manylatents.__version__`; its `__init__` imports no torch) and
+  `manylatents.utils.exceptions`. Never torch, lightning, hydra, `manylatents.metrics`,
+  `manylatents.api`, `manylatents.evaluate`.
+- `from __future__ import annotations`; module docstrings; Google-style docstrings; lines of at
+  most 100 characters.
+- Tests: plain pytest functions, at most 3,000 rows, no network, each test under 5 s. Write files
+  only under pytest's `tmp_path`.
+- Mutation check: for each mutation below, copy the module to a scratch file outside the repo,
+  apply the mutation, run only its named tests with `-k`, see each of them fail, copy the module
+  back, and see all tests pass. If a named test does not fail, make the test stronger, or stop and
+  report. The commit body lists each mutation and the tests that failed.
+- No other group runs at the same time in this worktree.
+- Local work only. Never push, merge or open a pull request. Never `git add -f`. Never commit data
+  files. The repo is public: name no downstream project, app or person in any file. Before the
+  commit, search `git diff --cached` for the forbidden words given in the task brief.
+- If something is unclear or keeps growing, stop and report it. Do not guess.
 
-**Files.** Create `manylatents/evals/run.py`, `manylatents/evals/result.py`,
-`tests/evals/test_run.py`, `tests/evals/test_result.py`. Replace the docstring-only
-`manylatents/evals/__init__.py`. Touch nothing else. If an upstream module has a bug, stop and
-report it; do not fix it here.
+**Files.** Create `manylatents/evals/result.py` and `tests/evals/test_result.py`. Touch nothing
+else. If an upstream module has a bug, stop and report it; do not fix it here.
 
 **The upstream API you use (already built).**
 
@@ -1022,50 +1229,7 @@ report it; do not fix it here.
 class Representation:  # name, array (float ndarray or CSR), stage, fit_scope,
                        # target_seen_by_pipeline (True | frozenset), meta (dict)
                        # n_rows, dim, sparse; saw(target_name) -> bool
-class Target:          # name, values (object str/None, or float64 with NaN), kind, role, source,
-                       # groups (None | object str); n_rows; missing() -> bool array
-def check_inputs(representations, targets) -> int          # ValueError/TypeError; returns n
-def subsample_rows(n_rows, max_rows, strata, seed) -> np.ndarray | None
 def sha12(text) -> str
-def rng_for(seed, name, stream) -> np.random.Generator      # default_rng([seed, stable_int(name), stream])
-
-# manylatents/evals/folds.py
-class TargetDesign:    # name, kind, role, source, rows, y, classes, groups, n_rows, n_missing,
-                       # removed_classes, n_rows_rare, n_rows_removed, n_groups, n_classes,
-                       # min_class_count, groups_per_class_min, unreachable_classes, fold_scheme,
-                       # n_folds, seeds, fold_vectors, split_ids, unavailable
-def prepare_target(target, *, folds, seeds) -> TargetDesign
-
-# manylatents/evals/measures.py
-class Measure:         # name, kind, fn(y_true, y_pred) -> float, chance(y_true) -> float | None
-def measures_for(kind) -> tuple[Measure, ...]
-def is_primary(kind, reader, measure) -> bool
-
-# manylatents/evals/readers.py
-BUILTIN_READERS = ("baseline", "knn", "linear")
-class ReaderSpec:      # name, factory (None for a built-in), builtin
-class FoldNeighbors:   # test_rows, neighbor_rows, n_neighbors
-class Predictions:     # values, neighbors (knn only), single_class_folds, convergence_warning_folds
-def resolve_readers(readers) -> tuple[ReaderSpec, ...]
-def out_of_fold(spec, X, y, fold, *, kind, seed, n_classes=None) -> Predictions
-def knn_predict(neighbors, y, kind, n_classes=None) -> np.ndarray
-def reader_params(spec, kind, *, sparse, n_neighbors=None) -> dict
-
-# manylatents/evals/resample.py
-class Bootstrap:       # unit, draws, unit_rows, n_boot, rows(b)
-def draw_bootstrap(n_rows, group_codes, n_boot, rng) -> Bootstrap   # n_boot >= 10
-def resampled(stat, boot) -> np.ndarray                             # MeasurementUnavailable
-def percentile_interval(stats) -> (low, high, se)
-def paired_interval(stats_a, stats_b) -> (low, high, se)
-def interval_note(n_groups) -> "few_groups" | None
-
-# manylatents/evals/null.py
-class PermutationPlan: # unit, exact, values (m, n), n_permutations, min_attainable_p, note
-def plan_permutations(values, group_codes, n_permutations, rng) -> PermutationPlan  # n >= 1
-def p_value(observed, null) -> float
-def null_summary(null) -> {"null_mean", "null_sd", "null_quantile"}
-def decide(*, primary, role, descriptive, status, p_value, min_attainable_p, ci_high,
-           null_mean, alpha, margin) -> str
 ```
 
 **`result.py`.**
@@ -1109,7 +1273,7 @@ value ci_low ci_high se chance higher_is_better status note
 null_mean null_sd null_quantile null_unit n_permutations exact p_value min_attainable_p alpha
 margin decision null_note
 n_rows n_rows_removed n_groups n_classes min_class_count groups_per_class_min unreachable_classes
-fold_scheme folds seeds split_id interval_note
+n_rows_unreachable fold_scheme folds seeds split_id interval_note
 dim sparse fit_scope target_seen_by_pipeline
 reader_params
 module_version seconds
@@ -1119,12 +1283,12 @@ Comparison fields (`COMPARISON_FIELDS`, in this order):
 
 ```text
 benchmark_id pair_id comparison cell_id_a cell_id_b target target_kind target_role target_source
-measure primary representation_a stage_a reader_a representation_b stage_b reader_b value_a
-value_b difference ci_low ci_high se higher_is_better status note n_boot interval_note split_id
-module_version
+measure primary representation_a stage_a reader_a descriptive_a representation_b stage_b reader_b
+descriptive_b value_a value_b difference ci_low ci_high se higher_is_better status note n_boot
+interval_note split_id module_version
 ```
 
-`build_manifest` returns (all values are plain JSON types; convert numpy scalars):
+`build_manifest` returns (all values are plain JSON types; convert numpy scalars with `.item()`):
 
 ```text
 schemas          {"row": ROW_SCHEMA, "comparison": COMPARISON_SCHEMA, "manifest": MANIFEST_SCHEMA}
@@ -1133,11 +1297,14 @@ module_version   MODULE_VERSION
 anonymized       False
 versions         {"manylatents": manylatents.__version__, "python": platform.python_version(),
                  "numpy", "scipy", "pandas", "scikit-learn": their __version__}
-arguments        as given by run.py
+arguments        as given by the caller
 representations  [{"name", "stage", "shape": [n, d], "dtype": str, "sparse", "fingerprint",
                  "fit_scope", "target_seen_by_pipeline": True or a sorted list, "meta": dict}]
-targets          as given by run.py (see the loop, step 9)
-subsample        as given by run.py, or None
+targets          as given by the caller: one dict per target with the keys name, kind, role,
+                 source, groups, status, note, n_rows, n_missing, removed_classes, n_rows_rare,
+                 n_groups, n_classes, fold_scheme, folds, split_ids, unreachable_classes,
+                 n_rows_unreachable, null_unit, exact, n_permutations, null_note
+subsample        as given by the caller, or None
 ```
 
 `anonymized` (design §4.7, D3) returns new objects and never changes its inputs:
@@ -1155,8 +1322,143 @@ subsample        as given by run.py, or None
 - `results.csv`: `pd.DataFrame(rows, columns=[*ROW_FIELDS, *sorted(meta keys)]).to_csv(path,
   index=False)`. Meta keys are the keys of the rows that are not in `ROW_FIELDS`.
 - `comparisons.csv`: `columns=list(COMPARISON_FIELDS)`. No comparisons gives a header-only file.
-- `manifest.json`: `json.dumps(manifest, indent=2, sort_keys=True) + "\n"`.
+- `manifest.json`: `json.dumps(manifest, indent=2, sort_keys=True) + "\n"`, written in mode `"w"`.
 - Overwrites these three files. Returns `{"results": ..., "comparisons": ..., "manifest": ...}`.
+
+**Tests: `tests/evals/test_result.py`** (hand-built rows: start each from
+`{f: None for f in ROW_FIELDS}` and set the fields that the test needs).
+
+| Test | Asserts |
+|---|---|
+| `test_constants_and_field_order` | `ROW_FIELDS` and `COMPARISON_FIELDS` equal the lists above, in order (also `cell_id`, `n_rows_unreachable`, `descriptive_a`, `descriptive_b`); the three schema strings; `MODULE_VERSION == "0.1.0"` |
+| `test_cell_id_and_pair_id` | equal to the sha12 formulas; `cell_id("ab", "c", "r", "m") != cell_id("a", "bc", "r", "m")`; `pair_id` differs for two comparison kinds with the same cell ids |
+| `test_fingerprint` | 64 hex digits; equal for two arrays of equal shape, dtype and format whatever their values; a dense and a CSR array of one shape differ; float32 and float64 differ |
+| `test_build_manifest` | the keys `schemas, benchmark_id, module_version, anonymized, versions, arguments, representations, targets, subsample`; `versions` holds the six names; a representation entry holds `shape` as a list, a 64-digit `fingerprint`, and `target_seen_by_pipeline` as `True` or a sorted list; `benchmark_id` has 12 hex digits and equals `benchmark_id(manifest)`; changing `folds` in the arguments changes it; a target entry with `np.int64` counts gives plain `int` values, and `json.dumps(manifest)` works |
+| `test_write_creates_three_files` | rows with the meta keys `"k"` and `"algorithm"`: the returned paths exist; `results.csv` columns are `ROW_FIELDS` then `"algorithm", "k"`; `comparisons.csv` columns are `COMPARISON_FIELDS` |
+| `test_no_comparisons_gives_a_header_only_file` | an empty comparison list: `comparisons.csv` holds only the header line |
+| `test_write_overwrites` | two writes of different results to one folder succeed; the three files hold the second result only |
+| `test_anonymize_leaves_no_target_name_class_label_or_meta` | target names `"celltype_qx7"`, `"batch_qx7"`, class labels `"klass_qx7_a"`.. in the rows' `unreachable_classes` and the manifest's `removed_classes` and `unreachable_classes`, a `target_seen_by_pipeline` list, `stratified_by`, and meta `{"algorithm": "algo_qx7"}`: none of these strings is in the text of the three files; `target` values equal `sha12(name)`; `manifest["anonymized"] is True` |
+| `test_anonymized_does_not_change_its_inputs` | after `anonymized(...)` and `write(..., anonymize=True)`, the input rows, comparisons and manifest still hold the real names, the class labels and the meta keys |
+
+**Mutations.**
+
+| Mutation | Edit | Tests that must fail |
+|---|---|---|
+| `ids_and_fields` | `ROW_FIELDS` leaves out `n_rows_unreachable`; `cell_id` joins with `""`; `pair_id` leaves out the comparison kind | `test_constants_and_field_order`, `test_cell_id_and_pair_id` |
+| `fingerprint_and_id` | `fingerprint` hashes only the shape; `benchmark_id` hashes only `module_version` and `representations` | `test_fingerprint`, `test_build_manifest` |
+| `write_files` | the `results.csv` columns are sorted by name; an empty comparison list writes an empty file without a header; `manifest.json` is written in append mode | `test_write_creates_three_files`, `test_no_comparisons_gives_a_header_only_file`, `test_write_overwrites` |
+| `anonymize_partial` | `anonymized` keeps the meta keys and the class labels (`unreachable_classes` in the rows, `removed_classes` and `unreachable_classes` in the manifest), and changes the input rows in place | `test_anonymize_leaves_no_target_name_class_label_or_meta`, `test_anonymized_does_not_change_its_inputs` |
+
+**Run.**
+- `uv run --frozen pytest tests/evals/test_result.py -q`: all pass.
+- The mutation check.
+- `uv run --frozen pytest tests/evals -q`: all pass, including the earlier groups'.
+
+**Commit.** Stage only the two files. Read `git diff --cached` and search it for the forbidden
+words. Subject: `feat(evals): result rows, comparisons, manifest and the writer`. The body says
+what ran (the commands and the pass counts) and lists each mutation with the tests that failed. It
+ends with the two trailer lines of the task brief, after a blank line.
+
+### G4b. `run.py`, `__init__.py`
+
+**Context.** `manylatents` is a public Python library. `manylatents.evals` v0.1 benchmarks
+representations of the same rows against targets with one call, `run_benchmark`. G1a to G4a built
+the parts. You build the loop that joins them, the rows and the comparisons that it fills, and the
+package exports. The tests use the `synth` fixture of `tests/evals/conftest.py`:
+`synth.blobs(n=600, n_classes=3, dim=10, separation=6.0, seed=0)` gives `(X, y)` with labels
+`"c0"`..; `synth.noise(n=600, dim=10, seed=1)` gives X; `synth.groups(n, n_groups, seed=2)` gives
+ids `"g0"`..; `synth.grouped_classes(n_groups=6, rows_per_group=40, n_classes=2, dim=8,
+separation=6.0, seed=0)` gives `(X, y, groups)` with the target constant within each group (group
+g has class g % n_classes).
+
+**Environment and rules.**
+- The worktree root (given in the task brief), branch `feat/evals-v0.1` (already checked out).
+  The env `.venv` is ready. Run Python with `uv run --frozen ...`. Never pip, never
+  `uv pip install`, never `uv add`. Do not change `pyproject.toml`, `uv.lock` or any pin.
+- Package code imports only the standard library, numpy, scipy, pandas, scikit-learn,
+  `manylatents` (for `manylatents.__version__`) and `manylatents.utils.exceptions`
+  (`MeasurementUnavailable`). Never torch, lightning, hydra, `manylatents.metrics`,
+  `manylatents.api`, `manylatents.evaluate`.
+- `from __future__ import annotations`; module docstrings; Google-style docstrings; lines of at
+  most 100 characters.
+- Tests: plain pytest functions, at most 3,000 rows, no network, each test under 5 s. Never run a
+  benchmark above 10,000 rows on this laptop. Write files only under pytest's `tmp_path`.
+- Mutation check: for each mutation below, copy the module to a scratch file outside the repo,
+  apply the mutation, run only its named tests with `-k`, see each of them fail, copy the module
+  back, and see all tests pass. If a named test does not fail, make the test stronger, or stop and
+  report. The commit body lists each mutation and the tests that failed.
+- No other group runs at the same time in this worktree.
+- Local work only. Never push, merge or open a pull request. Never `git add -f`. Never commit data
+  files. The repo is public: name no downstream project, app or person in any file. Before the
+  commit, search `git diff --cached` for the forbidden words given in the task brief.
+- If something is unclear or keeps growing, stop and report it. Do not guess.
+
+**Files.** Create `manylatents/evals/run.py` and `tests/evals/test_run.py`. Replace the
+docstring-only `manylatents/evals/__init__.py`. Touch nothing else. If an upstream module has a
+bug, stop and report it; do not fix it here.
+
+**The upstream API you use (already built).**
+
+```python
+# manylatents/evals/inputs.py
+class Representation:  # name, array (float ndarray or CSR), stage, fit_scope,
+                       # target_seen_by_pipeline (True | frozenset), meta (dict)
+                       # n_rows, dim, sparse; saw(target_name) -> bool
+class Target:          # name, values (object str/None, or float64 with NaN), kind, role, source,
+                       # groups (None | object str); n_rows; missing() -> bool array
+def check_inputs(representations, targets) -> int          # ValueError/TypeError; returns n
+def subsample_rows(n_rows, max_rows, strata, seed) -> np.ndarray | None
+def sha12(text) -> str
+def rng_for(seed, name, stream) -> np.random.Generator      # default_rng([seed, stable_int(name), stream])
+def as_int(value, name, *, minimum=None) -> int            # numbers.Integral, not bool (D28)
+
+# manylatents/evals/folds.py
+class TargetDesign:    # name, kind, role, source, rows, y, classes, groups, n_rows, n_missing,
+                       # removed_classes, n_rows_rare, n_rows_removed, n_groups, n_classes,
+                       # min_class_count, groups_per_class_min, unreachable_classes,
+                       # n_rows_unreachable, fold_scheme, n_folds, seeds, fold_vectors,
+                       # split_ids, unavailable
+def prepare_target(target, *, folds, seeds) -> TargetDesign
+
+# manylatents/evals/measures.py
+class Measure:         # name, kind, fn(y_true, y_pred) -> float, chance(y_true) -> float | None
+def measures_for(kind) -> tuple[Measure, ...]
+def is_primary(kind, reader, measure) -> bool
+
+# manylatents/evals/readers.py
+BUILTIN_READERS = ("baseline", "knn", "linear")
+class ReaderSpec:      # name, factory (None for a built-in), builtin
+class FoldNeighbors:   # test_rows, neighbor_rows, n_neighbors
+class Predictions:     # values, neighbors (knn only), single_class_folds, convergence_warning_folds
+def resolve_readers(readers) -> tuple[ReaderSpec, ...]
+def out_of_fold(spec, X, y, fold, *, kind, seed, n_classes=None) -> Predictions
+def knn_predict(neighbors, y, kind, n_classes=None) -> np.ndarray   # votes in row order
+def reader_params(spec, kind, *, sparse, n_neighbors=None) -> dict
+
+# manylatents/evals/resample.py
+class Bootstrap:       # unit, draws, unit_rows, n_boot, rows(b)
+def draw_bootstrap(n_rows, group_codes, n_boot, rng) -> Bootstrap   # n_boot >= 10
+def resampled(stat, boot) -> np.ndarray                             # MeasurementUnavailable
+def percentile_interval(stats) -> (low, high, se)
+def paired_interval(stats_a, stats_b) -> (low, high, se)
+def interval_note(n_groups) -> "few_groups" | None
+
+# manylatents/evals/null.py
+class PermutationPlan: # unit, exact, values (m, n), n_permutations, min_p_bound, note
+def plan_permutations(values, group_codes, n_permutations, rng) -> PermutationPlan  # n >= 1
+def p_value(observed, null) -> float
+def compute_min_attainable_p(observed, null, *, exact) -> float     # ties count when exact (D1)
+def null_summary(null) -> {"null_mean", "null_sd", "null_quantile"}
+def decide(*, primary, role, descriptive, status, p_value, min_attainable_p, ci_high,
+           null_mean, n_rows_unreachable, alpha, margin) -> str
+
+# manylatents/evals/result.py
+MODULE_VERSION, ROW_SCHEMA, COMPARISON_SCHEMA, MANIFEST_SCHEMA, ROW_FIELDS, COMPARISON_FIELDS
+def cell_id(representation, target, reader, measure) -> str
+def pair_id(comparison, cell_id_a, cell_id_b) -> str
+def build_manifest(*, arguments, representations, targets, subsample) -> dict
+class BenchmarkResult: # rows, comparisons, manifest; write(folder, anonymize=False)
+```
 
 **`run.py`.**
 
@@ -1177,12 +1479,14 @@ def run_benchmark(
 ```
 
 The loop:
-1. Arguments (`ValueError`): `folds` is an int (not bool) of at least 2. `seeds` is a non-empty
-   sequence (not a str) of distinct ints (not bool) in [0, 2**32 − 1]. `n_boot` is an int, 0 or at
-   least 10 (D9). `n_permutations` is an int of at least 0. `0 < alpha < 1`. `margin` is finite
-   and at least 0. `max_rows` is `None` or an int of at least 1. Then
-   `specs = resolve_readers(readers)` and `n = check_inputs(representations, targets)`. A `meta`
-   key that is in `ROW_FIELDS`: `ValueError`.
+1. Arguments (`ValueError`; D28). Integers go through `as_int`: `folds` at least 2; `n_boot` 0 or
+   at least 10 (D9); `n_permutations` at least 0; `max_rows` `None` or at least 1. `seeds`: an
+   iterable that is not a `str`, not empty, of distinct integers (each through `as_int`) in
+   [0, 2**32 − 1], kept as a tuple of `int`. `alpha`: a real number that is not a `bool`, with
+   `0 < alpha < 1`, kept as `float`. `margin`: a finite real number of at least 0, kept as
+   `float`. Then `specs = resolve_readers(readers)` and `n = check_inputs(representations,
+   targets)`. A `meta` key that is in `ROW_FIELDS`: `ValueError`. The rows and the manifest hold
+   the converted Python values.
 2. Subsample (design §4.8): the strata are the `values` of the first categorical target, or `None`.
    `idx = subsample_rows(n, max_rows, strata, seeds[0])`. If `idx` is not `None`, replace each
    representation's `array` by `array[idx]` and each target's `values` and `groups` by their
@@ -1195,7 +1499,9 @@ The loop:
    design.groups, n_permutations, rng_for(seeds[0], target.name, 1))` when
    `n_permutations > 0`, else `None`. A `MeasurementUnavailable` from the plan is kept as
    `plan_error = str(exc)`. The same design, bootstrap and plan serve every representation and
-   reader of the target (D22).
+   reader of the target (D22). The loop takes the representations first, so every bootstrap is
+   held for the whole run: targets × n_boot × n_rows × 4 bytes for unit `"rows"` (200 MB per
+   target at the defaults). Say so in the docstring of `run_benchmark`.
 4. Rows, in this order: for each representation, for each target, for each reader spec, for each
    measure of `measures_for(target.kind)`. Time each (representation, target, reader) block with
    `time.perf_counter()`. Its rows all get that `seconds`.
@@ -1219,28 +1525,30 @@ The loop:
    - `note` for an ok row joins with `"; "`: `single_class_train_folds=N` and
      `convergence_warning_folds=N` (sums over seeds) when N > 0; else `None`.
 8. The null, for a primary row that is ok, when `plan` is set: for j in 0..m−1, with
-   `y_j = plan.values[j]`, `null[j] = mean over s of M.fn(y_j, knn_predict(pred_s.neighbors,
-   y_j, target.kind, design.n_classes))`. This re-votes the fixed neighbours (D5). The folds are
-   the same as for the observed value. Then `p_value(value, null)`, `null_summary(null)`,
-   `null_unit = plan.unit`, `n_permutations = plan.n_permutations`, `exact = plan.exact`,
-   `min_attainable_p = plan.min_attainable_p`, `null_note = plan.note`. A
-   `MeasurementUnavailable` gives null fields `None` and `null_note = "null unavailable:
-   <reason>"`. `n_permutations == 0`: `null_note = "null_off"`. `plan_error`: `null_note = "null
-   unavailable: <plan_error>"`. Primary rows get `alpha` and `margin`; other rows get `None` for
-   every null field, `alpha` and `margin`.
+   `y_j = plan.values[j]` (row order, like `design.y`), `null[j] = mean over s of M.fn(y_j,
+   knn_predict(pred_s.neighbors, y_j, target.kind, design.n_classes))`. `knn_predict` returns its
+   votes in row order, so they line up with `y_j`. This re-votes the fixed neighbours (D5). The
+   folds are the same as for the observed value, and they do not read the labels (D24). Then
+   `p_value(value, null)`, `null_summary(null)`, `null_unit = plan.unit`, `n_permutations =
+   plan.n_permutations`, `exact = plan.exact`, `min_attainable_p =
+   compute_min_attainable_p(value, null, exact=plan.exact)` (D1: an exact plan counts ties; do not
+   use `plan.min_p_bound` here), `null_note = plan.note`. A `MeasurementUnavailable` gives null
+   fields `None` and `null_note = "null unavailable: <reason>"`. `n_permutations == 0`:
+   `null_note = "null_off"`. `plan_error`: `null_note = "null unavailable: <plan_error>"`. Primary
+   rows get `alpha` and `margin`; other rows get `None` for every null field, `alpha` and `margin`.
 9. `decision = decide(primary=..., role=target.role, descriptive=rep.saw(target.name) or
    target.source == "derived", status=..., p_value=..., min_attainable_p=..., ci_high=...,
-   null_mean=..., alpha=alpha, margin=margin)`.
+   null_mean=..., n_rows_unreachable=design.n_rows_unreachable, alpha=alpha, margin=margin)`.
 10. The other row fields: `cell_id(rep.name, target.name, spec.name, M.name)`; the design counts
     (`n_rows`, `n_rows_removed`, `n_groups`, `n_classes`, `min_class_count`,
     `groups_per_class_min`); `unreachable_classes = json.dumps(list(design.unreachable_classes))`;
-    `fold_scheme`; `folds = design.n_folds`; `seeds = "|".join(map(str, seeds))`; `split_id =
-    "|".join(design.split_ids)` or `None`; `dim`, `sparse`, `fit_scope`,
-    `target_seen_by_pipeline = rep.saw(target.name)`; `reader_params = json.dumps(reader_params(
-    spec, target.kind, sparse=rep.sparse, n_neighbors=...), sort_keys=True)` with the knn
-    `n_neighbors` of `pred_s.neighbors` when known; `module_version = MODULE_VERSION`; then the
-    `meta` items.
-11. Comparisons (design §4.5, D18). For each target, reader spec and measure, for each `post`
+    `n_rows_unreachable = design.n_rows_unreachable`; `fold_scheme`; `folds = design.n_folds`;
+    `seeds = "|".join(map(str, seeds))`; `split_id = "|".join(design.split_ids)` or `None`;
+    `dim`, `sparse`, `fit_scope`, `target_seen_by_pipeline = rep.saw(target.name)`;
+    `reader_params = json.dumps(reader_params(spec, target.kind, sparse=rep.sparse,
+    n_neighbors=...), sort_keys=True)` with the knn `n_neighbors` of `pred_s.neighbors` when
+    known; `module_version = MODULE_VERSION`; then the `meta` items.
+11. Comparisons (design §4.5, D18, D27). For each target, reader spec and measure, for each `post`
     representation a and each `pre` representation b (in input order): `post_minus_pre` of the
     rows a and b. Then, if `"baseline"` is a reader: for each representation, target, reader
     other than `baseline`, and measure: `reader_minus_baseline` of that row (a) and the
@@ -1248,18 +1556,21 @@ The loop:
     value_a − value_b`. With both resample arrays: `ci_low, ci_high, se = paired_interval(stats_a,
     stats_b)`; else they are `None` and `interval_note` says why (`"interval_off"`, or
     `"unavailable: ..."`). `note` holds `"a unavailable: <note a>"` and/or `"b unavailable: <note
-    b>"`. `primary` is the primary flag of row a. `n_boot` is the argument.
+    b>"`. `primary` is the primary flag of row a. `descriptive_a` and `descriptive_b` are
+    `rep.saw(target.name) or target.source == "derived"` for the representation of each side.
+    `n_boot` is the argument.
 12. Targets for the manifest, one dict per target: `name, kind, role, source, groups (bool),
     status ("ok" | "unavailable"), note, n_rows, n_missing, removed_classes (list),
     n_rows_rare, n_groups, n_classes, fold_scheme, folds, split_ids ({str(seed): split_id}),
-    unreachable_classes (list), null_unit, exact, n_permutations, null_note` (the plan fields are
-    `None` without a plan). Arguments: `{"readers": [{"name", "builtin", "factory": None or the
-    qualified name}], "folds", "seeds": list, "n_boot", "n_permutations", "alpha", "margin",
-    "max_rows"}`.
+    unreachable_classes (list), n_rows_unreachable, null_unit, exact, n_permutations, null_note`
+    (the plan fields are `None` without a plan). Arguments: `{"readers": [{"name", "builtin",
+    "factory": None or the qualified name}], "folds", "seeds": list, "n_boot", "n_permutations",
+    "alpha", "margin", "max_rows"}`.
 13. `manifest = build_manifest(...)`. Set `benchmark_id` in every row and comparison. Return
     `BenchmarkResult(rows, comparisons, manifest)`.
 14. Log one `logger.info` line per (representation, target) block. No prints.
-15. Notes and messages never contain a target name or a class label (D23).
+15. Notes in rows, comparisons and the manifest never contain a target name or a class label
+    (D23). The `ValueError`s of step 1 may name the inputs.
 
 **`__init__.py`.**
 
@@ -1278,23 +1589,27 @@ __all__ = ["Representation", "Target", "run_benchmark", "BenchmarkResult", "ROW_
 ```
 
 **Tests: `tests/evals/test_run.py`** (use the `synth` fixture; `n_boot=200`, `n_permutations=99`
-unless stated; find rows by `(representation, target, reader, measure)`).
+unless stated; find rows by `(representation, target, reader, measure)`). Two tests have an
+assertion that can fail for one seed without a bug. For those, the rule is: if this seed fails by
+chance, use the next seed and say so in the commit body.
 
 | Test | Asserts |
 |---|---|
 | `test_planted_signal_is_above_null` | blobs n = 600, K = 3: the primary row (knn, balanced_accuracy) has `value > chance`, `ci_low > 1/3`, `p_value == 0.01`, `decision == "above_null"` |
-| `test_noise_is_at_chance_and_not_above_null` | noise with the same y: `ci_low <= 1/3 <= ci_high`, `decision == "not_above_null"`. If seed 1 gives p ≤ 0.05 (a 5% event), use the next noise seed and say so in the commit body |
-| `test_group_identity_does_not_leak_into_the_held_out_score` | 12 groups × 30 rows, a target constant within groups (6 groups per class), X = a random centroid per group + small noise: with groups, the knn value is below 0.8; the same target without groups gives above 0.95 |
+| `test_noise_is_at_chance_and_not_above_null` | noise with the same y: `ci_low <= 1/3 <= ci_high` (about 5% of seeds fail by chance) and `decision == "not_above_null"` (p ≤ 0.05 is a 5% event). For either assertion, use the next-seed rule |
+| `test_group_identity_does_not_leak_into_the_held_out_score` | 12 groups × 30 rows, a target constant within groups (6 groups per class), X = a random centroid per group + small noise: with groups, the knn value is below 0.8 (each held-out group is all right or all wrong, so about 2% of seeds fail by chance; use the next-seed rule); the same target without groups gives above 0.95 |
 | `test_fewer_than_three_groups_is_unavailable` | groups of 2 ids: every row of that target is `unavailable` with note `"fewer than 3 groups (2)"`, the primary row is `not_decidable`; a second target without groups is `ok` |
-| `test_class_in_one_group_is_unreachable` | class `"c2"` only in group `g0`: the rows hold `"c2"` in `json.loads(unreachable_classes)` and `groups_per_class_min == 1` |
-| `test_six_groups_exact_null_is_not_decidable` | `synth.grouped_classes(n_groups=6, rows_per_group=40)`, groups given: primary row `null_unit == "groups"`, `exact is True`, `n_permutations == 19`, `min_attainable_p == 0.05`, `p_value >= 0.1`, `decision == "not_decidable"`, `interval_note` holds `"few_groups"` |
+| `test_class_in_one_group_is_unreachable` | class `"c2"` only in group `g0`: the rows hold `"c2"` in `json.loads(unreachable_classes)`, `groups_per_class_min == 1`, and `n_rows_unreachable` is at least the row count of `"c2"` |
+| `test_six_groups_exact_null_is_not_decidable` | `synth.grouped_classes(n_groups=6, rows_per_group=40)`, groups given: primary row `null_unit == "groups"`, `exact is True`, `n_permutations == 19`, `min_attainable_p == pytest.approx(0.1)` (the observed arrangement and its label swap tie, D1), `p_value >= 0.1`, `decision == "not_decidable"`, `interval_note` holds `"few_groups"` |
+| `test_six_groups_in_three_classes_ties_raise_the_min_p` | `synth.grouped_classes(n_groups=6, n_classes=3)`, groups given: `exact is True`, `n_permutations == 89`, `min_attainable_p >= 6 / 90 - 1e-9` (the 3! relabelings tie), `decision == "not_decidable"` |
 | `test_planted_batch_is_not_below_margin` | n = 2,000, a 2-level `nuisance` batch that shifts X: `higher_is_better is False`, `decision == "not_below_margin"` |
 | `test_mixed_batch_is_below_margin` | n = 2,000, a batch independent of X: `decision == "below_margin"` |
+| `test_batch_with_one_group_per_class_is_not_decidable` | 8 groups × 50 rows, a `nuisance` batch with one group per batch class, a strong batch shift in X, groups given: the primary row has `n_rows_unreachable == 400` and `decision == "not_decidable"`, not `below_margin` (D25) |
 | `test_post_minus_pre_detects_a_dropped_signal` | pre = blobs, post = noise: the knn balanced_accuracy `post_minus_pre` comparison has `difference < 0` and `ci_high < 0` |
 | `test_reader_minus_baseline` | blobs: knn minus baseline has `ci_low > 0`; `pair_id == pair_id(comparison, cell_id_a, cell_id_b)`; both cell ids are in the rows |
 | `test_same_inputs_give_identical_results` | two runs: rows equal after removing `seconds`; comparisons and manifests equal |
 | `test_sparse_input_is_never_densified` | a CSR 2,000 × 10,000 matrix at density 5e-4 with a 2-class target, `folds=3`, `n_boot=50`, `n_permutations=0`: under `tracemalloc`, the peak is below 50 MB (dense would be 160 MB); knn rows are `unavailable` with `"reduced representation"` in the note; linear rows are `ok`; `rep.array` is still sparse |
-| `test_descriptive_when_seen_or_derived` | `target_seen_by_pipeline={"y"}` on one representation: its primary row is `descriptive` and the other's is not; a `source="derived"` target makes every primary row `descriptive` |
+| `test_descriptive_when_seen_or_derived` | `target_seen_by_pipeline={"y"}` on one representation: its primary row is `descriptive` and the other's is not; its comparisons have `descriptive_a` or `descriptive_b` true; a `source="derived"` target makes every primary row `descriptive` |
 | `test_continuous_target_uses_spearman` | y = X[:, 0] + noise: the primary row is (knn, spearman), `chance == 0.0`, `above_null`; the r2 row is `reported` |
 | `test_missing_values_reduce_rows_for_one_target_only` | target A with 50 `None`, target B complete: A rows `n_rows == 550`, `n_rows_removed == 50`; B rows `n_rows == 600` |
 | `test_several_seeds_average_the_pooled_values` | `seeds=(0, 1)`: `seeds == "0\|1"`, `split_id` has 2 parts, and a value equals the mean of the values of the runs with `(0,)` and `(1,)` |
@@ -1302,42 +1617,60 @@ unless stated; find rows by `(representation, target, reader, measure)`).
 | `test_null_off_and_interval_off` | `n_permutations=0`: primary `null_note == "null_off"`, `not_decidable`; `n_boot=0`: `ci_low is None`, `"interval_off"` in `interval_note`, `not_decidable` |
 | `test_custom_reader_is_reported` | `readers={"knn": None, "nearest_centroid": lambda kind, seed: NearestCentroid()}`: its rows have `primary is False`, `decision == "reported"`, `reader_params` holds `factory` |
 | `test_row_fields_and_order` | the first keys of each row are `ROW_FIELDS` in order; `meta` keys follow |
-| `test_invalid_arguments_are_refused` (parametrized) | `folds=1`, `seeds=()`, `seeds=(0, 0)`, `n_boot=5`, `n_permutations=-1`, `alpha=0`, `margin=-1`, `max_rows=0`, a meta key `"value"`: `ValueError` |
+| `test_invalid_arguments_are_refused` (parametrized) | `folds=1`, `folds=True`, `seeds=()`, `seeds=(0, 0)`, `n_boot=5`, `n_permutations=-1`, `alpha=0`, `margin=-1`, `max_rows=0`, a meta key `"value"`: `ValueError` |
+| `test_numpy_integers_are_accepted` | `folds=np.int64(3)`, `seeds=np.array([0, 1])`, `n_boot=np.int64(20)`, `n_permutations=np.int64(9)`, `max_rows=np.int64(600)`: the run works; `type(row["folds"]) is int`; `json.dumps(result.manifest)` works (D28) |
+| `test_write_round_trip` | a run with a target named `"celltype_qx7"` (n = 300, `n_boot=50`, `n_permutations=19`), written to `tmp_path`: `results.csv` has one line per row plus the header; manifest `split_ids == {"0": <the row split_id>}`; every row's `benchmark_id` equals the manifest's (12 hex digits); after `write(..., anonymize=True)` to another folder, `"celltype_qx7"` and its class labels are in no file |
+| `test_target_values_never_enter_the_files` | a continuous target with values `987654.321 + i`, written: `"98765"` is not in any file |
 
-**Tests: `tests/evals/test_result.py`** (small runs: n = 300, `n_boot=50`, `n_permutations=19`).
+**Mutations.** Each touches `run.py` only.
 
-| Test | Asserts |
-|---|---|
-| `test_write_creates_three_files` | the returned paths exist; `results.csv` columns are `ROW_FIELDS` plus the sorted meta keys; `comparisons.csv` columns are `COMPARISON_FIELDS` |
-| `test_manifest_contents` | keys `schemas, benchmark_id, module_version, anonymized, versions, arguments, representations, targets, subsample`; `split_ids == {"0": <the row split_id>}`; fingerprints are 64 hex digits; every row's `benchmark_id` equals the manifest's (12 hex digits) |
-| `test_anonymize_leaves_no_target_name_class_label_or_meta` | target names `"celltype_qx7"`, `"batch_qx7"`, class labels `"klass_qx7_a"`.., meta `{"algorithm": "algo_qx7"}`: none of these strings is in the text of the three files; `target` values equal `sha12(name)`; `manifest["anonymized"] is True` |
-| `test_anonymize_does_not_change_the_result` | after `write(..., anonymize=True)`, `result.rows` still holds the real names and the meta keys |
-| `test_target_values_never_enter_the_files` | a continuous target with values `987654.321 + i`: `"98765"` is not in any file |
-| `test_no_comparisons_gives_a_header_only_file` | one representation, `readers=("knn",)`: `comparisons.csv` holds only the header line |
-| `test_write_overwrites` | two writes to one folder succeed; the second content is the one on disk |
+| Mutation | Edit | Tests that must fail |
+|---|---|---|
+| `null_reads_the_observed_labels` | step 8 re-votes `design.y` for every j, not `y_j` | `test_planted_signal_is_above_null`, `test_six_groups_exact_null_is_not_decidable`, `test_planted_batch_is_not_below_margin`, `test_continuous_target_uses_spearman` |
+| `the_target_leaks` | step 6 fits each reader on `X` with the target codes added as one more column (`np.column_stack([X, design.y])`; a sparse X is densified first) | `test_noise_is_at_chance_and_not_above_null`, `test_mixed_batch_is_below_margin`, `test_sparse_input_is_never_densified` |
+| `design_and_streams` | step 3 calls `prepare_target(dataclasses.replace(target, groups=None), ...)`; step 6 uses the fold vector of the first seed for every seed; the bootstrap rng is `np.random.default_rng()` | `test_group_identity_does_not_leak_into_the_held_out_score`, `test_fewer_than_three_groups_is_unavailable`, `test_class_in_one_group_is_unreachable`, `test_six_groups_in_three_classes_ties_raise_the_min_p`, `test_batch_with_one_group_per_class_is_not_decidable`, `test_same_inputs_give_identical_results`, `test_several_seeds_average_the_pooled_values` |
+| `row_and_manifest_fields` | rows leave out the `meta` keys; `unreachable_classes` is `str(list(...))`, not JSON; `seeds` is joined by `","`; `n_rows` is the input row count n; `benchmark_id` stays `None` in the rows; the manifest targets also record `value_range: [min, max]` of a continuous target | `test_class_in_one_group_is_unreachable`, `test_missing_values_reduce_rows_for_one_target_only`, `test_several_seeds_average_the_pooled_values`, `test_row_fields_and_order`, `test_write_round_trip`, `test_target_values_never_enter_the_files` |
+| `comparisons_and_flags` | `post_minus_pre` is pre minus post; `reader_minus_baseline` takes the baseline row as a; `descriptive_a` and `descriptive_b` are always false, and `descriptive` leaves out `source`; `primary` checks the measure only (`M.name in ("balanced_accuracy", "spearman")`) | `test_post_minus_pre_detects_a_dropped_signal`, `test_reader_minus_baseline`, `test_descriptive_when_seen_or_derived`, `test_custom_reader_is_reported` |
+| `arguments_and_bounds` | step 1 takes an integer only when `type(x) is int`, and does not check `alpha`, `margin` or `max_rows`; `n_permutations == 0` and `n_boot == 0` leave `null_note` and `interval_note` at `None`; the subsample uses no strata; step 8 uses `plan.min_p_bound` as `min_attainable_p` | `test_six_groups_exact_null_is_not_decidable`, `test_six_groups_in_three_classes_ties_raise_the_min_p`, `test_max_rows_subsamples_once`, `test_null_off_and_interval_off`, `test_invalid_arguments_are_refused`, `test_numpy_integers_are_accepted` |
 
-**Run.** `uv run --frozen pytest tests/evals -q`. All tests pass, including G1 to G3. Also run
-`uv run --frozen pytest tests/test_bootstrap_ci.py tests/test_metric_unavailable.py -q`. Do the
-mutation check.
+**Run.**
+- `uv run --frozen pytest tests/evals/test_run.py -q`: all pass.
+- The mutation check.
+- `uv run --frozen pytest tests/evals -q`: all pass, including G1a to G4a.
+- `uv run --frozen pytest tests/test_bootstrap_ci.py tests/test_metric_unavailable.py -q`: all
+  pass.
 
-**Commit.** Stage only the five files. Subject: `feat(evals): run_benchmark, result rows,
-comparisons and manifest`. The body says what ran (commands and pass counts) and names the
-mutations. It ends with the two trailer lines of the task brief, after a blank line.
+**Commit.** Stage only the three files. Read `git diff --cached` and search it for the forbidden
+words. Subject: `feat(evals): run_benchmark and the package exports`. The body says what ran (the
+commands and the pass counts), names any test that used the next-seed rule, and lists each
+mutation with the tests that failed. It ends with the two trailer lines of the task brief, after a
+blank line.
 
 ### G5. `docs/evals.md`, the nav entry, the CHANGELOG line, the torch-free import check
 
-**Context.** `manylatents` is a public Python library. `manylatents.evals` v0.1 is built (G1 to G4):
-`run_benchmark(representations, targets, ...)` returns a `BenchmarkResult` with long rows,
+**Context.** `manylatents` is a public Python library. `manylatents.evals` v0.1 is built (G1a to
+G4b): `run_benchmark(representations, targets, ...)` returns a `BenchmarkResult` with long rows,
 paired comparisons and a manifest. You write the user guide, add it to the docs nav, add one
 CHANGELOG line, and add the test that `import manylatents.evals` loads no torch. Read
-`manylatents/evals/*.py` and `docs/plans/2026-11-26-evals-module-design.md` first. The guide must
-match the code.
+`manylatents/evals/*.py`, `docs/plans/2026-11-26-evals-module-design.md`, and section 1 of
+`docs/plans/2026-11-26-evals-module-plan.md` first. Section 1 lists where the code differs from the
+design (D1, D24, D25 and others). The guide must match the code.
 
-**Environment and rules.** The same as G1: repo `/Users/cmvcordova/code/lrw/manylatents-evals`,
-branch `feat/evals-v0.1`, `uv run --frozen`, no pip, no dependency changes, no installs (do not
-install mkdocs). Tests: no network, at most 3,000 rows. Mutation check per test. Local commits
-only, no `git add -f`, no data files. The repo is public: name no downstream project, app or person
-in any file. If something is unclear or keeps growing, stop and report it.
+**Environment and rules.**
+- The worktree root (given in the task brief), branch `feat/evals-v0.1` (already checked out).
+  The env `.venv` is ready. Run Python with `uv run --frozen ...`. Never pip, never
+  `uv pip install`, never `uv add`, no installs (do not install mkdocs). Do not change
+  `pyproject.toml`, `uv.lock` or any pin.
+- Tests: plain pytest functions, no network, at most 3,000 rows, each test under 5 s.
+- Mutation check: for each mutation below, copy the file to a scratch file outside the repo,
+  apply the mutation, run only its named tests with `-k`, see each of them fail, copy the file
+  back, and see all tests pass. If a named test does not fail, make the test stronger, or stop and
+  report. The commit body lists each mutation and the tests that failed.
+- No other group runs at the same time in this worktree.
+- Local work only. Never push, merge or open a pull request. Never `git add -f`. Never commit data
+  files. The repo is public: name no downstream project, app or person in any file. Before each
+  commit, search `git diff --cached` for the forbidden words given in the task brief.
+- If something is unclear or keeps growing, stop and report it. Do not guess.
 
 **Files.**
 
@@ -1360,26 +1693,35 @@ sections:
    `pd.DataFrame(result.rows)` filtered to `primary`, and `result.write(folder)`. Run the example
    once in a scratch folder outside the repo to check it; do not commit its output.
 4. Inputs: the fields and defaults of `Representation` and `Target`; missing values (None, NaN,
-   empty string) leave that target only; equal row counts; categorical labels compared as strings.
+   empty string) leave that target only; equal row counts; categorical labels compared as strings;
+   integer arguments accept numpy integers.
 5. Folds: one fold assignment per (target, seed), reused by every representation, reader and
-   permutation; label-free grouped folds (leave one group out below `folds` groups, unavailable
-   below 3 groups); stratified or plain k-fold without groups; rare classes removed; `split_id`;
-   `unreachable_classes`.
+   permutation. No fold assignment reads the labels: label-free grouped folds (leave one group out
+   below `folds` groups, unavailable below 3 groups), and plain shuffled k-fold without groups, for
+   a categorical target too. Say why: the null re-votes on the same folds with permuted labels,
+   and folds stratified on the observed labels would bias it. Rare classes removed; `split_id`;
+   unreachable rows and classes (`n_rows_unreachable`, `unreachable_classes`).
 6. Readers: the table of design §4.3; scaling inside each fold; the k cap; the sparse guard; custom
    readers as `{name: factory}` with `factory(kind, seed)`.
 7. Measures: the table of design §4.4 (chance and primary); pooled out-of-fold, then the mean over
    seeds; why knn, balanced accuracy and spearman are primary.
 8. Intervals and comparisons: one bootstrap per target, groups resampled whole, percentile
    interval, `se`, `few_groups`, `post_minus_pre` (and how to read it), `reader_minus_baseline`,
-   `pair_id` and `cell_id`.
-9. The null and the decision: the permutation units, exact enumeration, p = (b + 1)/(m + 1),
-   `min_attainable_p`, the decision table in the order of the code (including `min_attainable_p
-   >= alpha` gives `not_decidable`), `alpha` and `margin` defaults and meaning, `descriptive`,
-   `reported`.
+   `pair_id`, `cell_id`, and `descriptive_a` / `descriptive_b` (a difference against a descriptive
+   row is not a fair difference).
+9. The null and the decision: the permutation units; exact enumeration; p = (b + 1)/(m + 1);
+   `min_attainable_p` (1/(m + 1) for a random plan; for an exact plan, the share of arrangements
+   that tie the best one, because balanced accuracy does not change when class labels are
+   swapped); the decision table in the order of the code (a missing part, `min_attainable_p >
+   alpha`, and a nuisance row with unreachable rows give `not_decidable`); the nuisance bound is
+   the one-sided 97.5% upper bound and uses `alpha` only through the `min_attainable_p` gate;
+   `below_margin` with `few_groups` is weak evidence; `alpha` and `margin` defaults and meaning;
+   `descriptive`; `reported`.
 10. The result: the row field groups, the comparison fields, the manifest, `write` and
     `anonymize`.
 11. Cost and memory: the fits; the null re-votes fixed knn neighbours; `max_rows`; the bootstrap
-    index memory (n_boot × rows × 4 bytes); sparse input stays sparse.
+    index memory, held for the whole run: targets × n_boot × n_rows × 4 bytes (200 MB per target
+    at the defaults; lower `n_boot` or `max_rows` on a laptop); sparse input stays sparse.
 12. Not in v0.1: the non-goals of design §3.
 
 Constraints for the page: no links into `docs/plans/` (mkdocs excludes it, and `--strict` fails
@@ -1397,37 +1739,50 @@ relative links to pages that exist.
 | Test | Asserts |
 |---|---|
 | `test_import_does_not_load_torch` | `subprocess.run([sys.executable, "-c", code])` where code imports `manylatents.evals` and prints the loaded names among `torch, lightning, pytorch_lightning, torchmetrics, hydra`: return code 0 and none loaded |
-| `test_a_run_does_not_load_torch` | the same subprocess also runs `run_benchmark` on 120 rows (`n_boot=20`, `n_permutations=9`): none loaded |
-| `test_public_names` | `manylatents.evals.__all__` is the list of G4; `__version__ == "0.1.0"`; `ROW_SCHEMA == "manylatents.evals/row@1"` |
+| `test_a_run_does_not_load_torch` | the same subprocess also runs `run_benchmark` on 120 rows (`n_boot=20`, `n_permutations=9`): return code 0 and none loaded |
+| `test_public_names` | `manylatents.evals.__all__` is the list of G4b; `__version__ == "0.1.0"`; `ROW_SCHEMA == "manylatents.evals/row@1"` |
 | `test_docs_page_is_in_the_nav` (mark `pytest.mark.source_checkout`) | `yaml.safe_load(mkdocs.yml)["nav"]` holds `{"Benchmarks": "evals.md"}`; `docs/evals.md` exists and holds `run_benchmark` |
 
+**Mutations.**
+
+| Mutation | Edit | Tests that must fail |
+|---|---|---|
+| `torch_on_import` | `manylatents/evals/__init__.py` adds `import torch` | `test_import_does_not_load_torch`, `test_a_run_does_not_load_torch` |
+| `torch_in_a_run` | `run_benchmark` runs `import torch` at its start | `test_a_run_does_not_load_torch` |
+| `public_names` | `__all__` leaves out `"__version__"` | `test_public_names` |
+| `nav_entry` | the `Benchmarks: evals.md` line is removed from `mkdocs.yml` | `test_docs_page_is_in_the_nav` |
+
 **Run.**
+- `uv run --frozen pytest tests/evals/test_import.py -q`: all pass.
+- The mutation check.
 - `uv run --frozen pytest tests/evals -q`: all pass.
 - `uv run --frozen pytest tests/test_docs_coverage.py tests/test_docs_macros.py -q`: all pass.
 - `uv run --frozen python -c "import mkdocs"`. Only if that succeeds, run
   `uv run --frozen mkdocs build --strict --site-dir <a scratch folder outside the repo>`. If
   mkdocs is absent, do not install it; say in the commit body that the strict build did not run
   locally and that the CI docs job runs it.
-- Check the whole branch diff (`git diff main...HEAD`) for the forbidden words of the task brief.
+- Check the whole branch diff, `git diff c594bc4...HEAD`, for the forbidden words of the task
+  brief. Do not use `git diff main...HEAD`: the local `main` is older than the base.
 
 **Commit.** One or two commits: `docs(evals): user guide, nav entry and changelog line` and
-`test(evals): import of manylatents.evals loads no torch`. Each body says what ran (commands and
-pass counts) and names the mutations. Each ends with the two trailer lines of the task brief,
+`test(evals): import of manylatents.evals loads no torch`. Before each, read `git diff --cached` and
+search it for the forbidden words. Each body says what ran (commands and pass counts) and lists
+each mutation with the tests that failed. Each ends with the two trailer lines of the task brief,
 after a blank line.
 
 ## 4. Test files
 
 | File | Group | Covers |
 |---|---|---|
-| `tests/evals/__init__.py`, `tests/evals/conftest.py` | G1 | the test package, the `synth` fixture |
-| `tests/evals/test_inputs.py` | G1 | dataclass checks, missing values, `check_inputs`, `subsample_rows`, hash helpers |
-| `tests/evals/test_folds.py` | G1 | grouped folds without leaks, label-free, fewer than 3 groups, rare classes, `split_id`, unreachable classes |
+| `tests/evals/__init__.py`, `tests/evals/conftest.py` | G1a | the test package, the `synth` fixture |
+| `tests/evals/test_inputs.py` | G1a | dataclass checks, missing values, `check_inputs`, `subsample_rows`, `as_int`, hash helpers |
+| `tests/evals/test_folds.py` | G1b | grouped folds without leaks, label-free folds with and without groups, fewer than 3 groups, rare classes, `split_id`, unreachable rows and classes |
 | `tests/evals/test_measures.py` | G2 | the four measures against sklearn and scipy, chance levels, the primary table |
 | `tests/evals/test_readers.py` | G2 | reader resolution, knn equal to sklearn (also with permuted labels), guards, sparse, single-class folds |
 | `tests/evals/test_resample.py` | G3 | row and group bootstraps, intervals, paired differences, few groups |
-| `tests/evals/test_null.py` | G3 | permutation units, arrangement counts, exact enumeration, p, the decision table |
-| `tests/evals/test_run.py` | G4 | end to end: the tests of design §5 and the argument checks |
-| `tests/evals/test_result.py` | G4 | files, manifest, anonymize |
+| `tests/evals/test_null.py` | G3 | permutation units, arrangement counts, exact enumeration, p, the smallest p with ties, the decision table |
+| `tests/evals/test_result.py` | G4a | constants, ids, fingerprint, manifest, files, anonymize, on hand-built rows |
+| `tests/evals/test_run.py` | G4b | end to end: the tests of design §5, the review cases, the argument checks, one write round trip |
 | `tests/evals/test_import.py` | G5 | no torch on import or on a run, public names, the nav entry |
 
 Design §5 maps to these tests:
@@ -1436,18 +1791,44 @@ Design §5 maps to these tests:
 |---|---|
 | planted class signal above null; noise contains 1/K, not above null | `test_run.py::test_planted_signal_is_above_null`, `::test_noise_is_at_chance_and_not_above_null` |
 | no group in train and test; fewer than 3 groups; a class in one group | `test_folds.py::test_no_group_is_in_train_and_test`, `test_run.py::test_group_identity_does_not_leak_into_the_held_out_score`, `::test_fewer_than_three_groups_is_unavailable`, `::test_class_in_one_group_is_unreachable` |
-| six groups, 20 arrangements, min p 0.05, `not_decidable` | `test_null.py::test_exact_plan_lists_every_other_arrangement_once`, `test_run.py::test_six_groups_exact_null_is_not_decidable` |
-| nuisance planted and mixed | `test_run.py::test_planted_batch_is_not_below_margin`, `::test_mixed_batch_is_below_margin` |
+| six groups, 20 arrangements, min p 0.05 (0.1 after D1), `not_decidable` | `test_null.py::test_exact_plan_lists_every_other_arrangement_once`, `::test_min_attainable_p_counts_ties_in_an_exact_plan`, `test_run.py::test_six_groups_exact_null_is_not_decidable`, `::test_six_groups_in_three_classes_ties_raise_the_min_p` |
+| nuisance planted and mixed | `test_run.py::test_planted_batch_is_not_below_margin`, `::test_mixed_batch_is_below_margin`, `::test_batch_with_one_group_per_class_is_not_decidable` (D25) |
 | `post_minus_pre` below 0 | `test_run.py::test_post_minus_pre_detects_a_dropped_signal` |
 | identical rows; sparse never densified | `test_run.py::test_same_inputs_give_identical_results`, `::test_sparse_input_is_never_densified`, `test_readers.py::test_sparse_input_is_not_densified` |
 | no torch on import | `test_import.py::test_import_does_not_load_torch` |
 | `descriptive` | `test_run.py::test_descriptive_when_seen_or_derived` |
-| `anonymize` | `test_result.py::test_anonymize_leaves_no_target_name_class_label_or_meta` |
-| each test fails once on purpose | the mutation check of every group |
+| `anonymize` | `test_result.py::test_anonymize_leaves_no_target_name_class_label_or_meta`, `test_run.py::test_write_round_trip` |
+| each test fails once on purpose | the named mutations of every group |
 
 ## 5. Commands
 
 | Where | Command |
 |---|---|
+| laptop, in the worktree | `uv run --frozen pytest <the group's test files> -q` |
 | laptop, in the worktree | `uv run --frozen pytest tests/evals -q` |
 | laptop, in the worktree | `uv run --frozen pytest tests/test_docs_coverage.py tests/test_docs_macros.py -q` (G5) |
+| laptop, in the worktree | `git diff c594bc4...HEAD` (G5, the check of the whole branch) |
+
+## 6. Review round 1
+
+Every finding of review round 1 was applied. None was rejected.
+
+| Finding | Where it is applied |
+|---|---|
+| Folds stratified on the observed labels bias the null | D24; G1b step 6; `test_folds_without_groups_do_not_read_labels` |
+| 1/count is not the exact smallest p when arrangements tie | D1 (rewritten), D6; G3 `compute_min_attainable_p` and `min_p_bound`; G4b step 8; `test_six_groups_in_three_classes_ties_raise_the_min_p` |
+| A nuisance target passes when its classes cannot be predicted | D25; G1b `unreachable_rows` and `n_rows_unreachable`; G3 `decide` step 5; `test_batch_with_one_group_per_class_is_not_decidable` |
+| The G1 and G4 briefs are too big for ten minutes | G1 split into G1a and G1b, G4 into G4a and G4b; 4 to 6 named mutations per brief |
+| G2 and G3 cannot run at the same time | §0: the groups run one after another |
+| `git diff main...HEAD` compares with a stale branch | §0 and G5: `git diff c594bc4...HEAD`; `git diff --cached` before each commit |
+| The nuisance bound does not use alpha | D16, G3 step 7, G5 §9. Applied with one correction: `alpha` does change a nuisance decision through the `min_attainable_p` gate (step 4), so the plan says "only through the gate" |
+| A nuisance row with few groups | D26 (left open for a decision before merge); G5 §9 |
+| A comparison has no flag for a descriptive row | D27; §2.7; G4a fields; G4b step 11 |
+| `knn_predict` row order | G2 rules for `knn_predict`; G4b step 8 |
+| Briefs do not point to the forbidden words | every brief, and §0 |
+| Absolute paths name a local account | every brief: "the worktree root (given in the task brief)" |
+| matmul RuntimeWarnings | G2 "Expected warnings" |
+| Bootstrap memory | G3 `draw_bootstrap` (int32 draws); G4b step 3; G5 §11 |
+| Two tests can fail for one seed | G4b: the next-seed rule for both assertions |
+| D23 conflicts with G1 | D23 narrowed |
+| numpy integers are refused | D28; G1a `as_int`; G4b step 1; `test_numpy_integers_are_accepted` |
