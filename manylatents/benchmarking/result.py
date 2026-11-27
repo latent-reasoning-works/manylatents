@@ -317,7 +317,8 @@ class BenchmarkResult:
         rows: Evaluation result rows.
         comparisons: Comparisons between evaluation cells.
         manifest: Benchmark definition and execution descriptions.
-        scores: Optional source score table, written to the scores subdirectory.
+        scores: Optional source score table. It holds the target values, so ``write`` writes it
+            only with ``include_scores=True``, and never with ``anonymize=True``.
     """
 
     rows: list[dict]
@@ -325,16 +326,21 @@ class BenchmarkResult:
     manifest: dict
     scores: ScoreTable | None = None
 
-    def write(self, folder: str | os.PathLike, anonymize: bool = False) -> dict[str, Path]:
+    def write(self, folder: str | os.PathLike, anonymize: bool = False,
+              include_scores: bool = False) -> dict[str, Path]:
         """Write results.csv, comparisons.csv, and manifest.json, replacing existing files.
 
         Args:
             folder: Destination directory, created with any missing parents.
             anonymize: Whether to write anonymized copies of the results.
+            include_scores: Whether to also write the score table (with the target values) to
+                ``scores/``. Refused with ``anonymize=True``.
 
         Returns:
             Paths keyed by results, comparisons, manifest, and optionally scores.
         """
+        if anonymize and include_scores:
+            raise ValueError("include_scores writes the target values; it cannot anonymize")
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
         if anonymize:
@@ -358,7 +364,7 @@ class BenchmarkResult:
         with open(paths["manifest"], "w", encoding="utf-8") as handle:
             # allow_nan=False: a NaN or an infinity raises instead of writing a non-JSON token.
             handle.write(json.dumps(manifest, indent=2, sort_keys=True, allow_nan=False) + "\n")
-        if self.scores is not None:
+        if include_scores and self.scores is not None:
             self.scores.write(folder / "scores")
             paths["scores"] = folder / "scores"
         return paths

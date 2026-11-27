@@ -223,4 +223,4 @@ def run_benchmark(
         row["benchmark_id"] = manifest["benchmark_id"]
     for comparison in comparisons:
         comparison["benchmark_id"] = manifest["benchmark_id"]
-    return BenchmarkResult(rows, comparisons, manifest)
+    return BenchmarkResult(rows, comparisons, manifest, scores=table)

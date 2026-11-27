@@ -219,3 +219,20 @@ def test_target_values_never_enter_the_files(synth, tmp_path):
         paths = result.write(tmp_path / folder, anonymize=anonymize)
         for path in paths.values():
             assert "987654.3" not in path.read_text()
+
+
+def test_scores_are_written_only_when_asked(tmp_path):
+    from manylatents.benchmarking import Representation, Target, run_benchmark
+    import numpy as np
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(60, 4))
+    labels = np.repeat(np.arange(3), 20)
+    result = run_benchmark([Representation("pre", x, stage="pre")], [Target("t", labels, kind="categorical")],
+                           n_boot=10, n_permutations=9)
+    assert result.scores is not None
+    assert "scores" not in result.write(tmp_path / "plain")
+    assert not (tmp_path / "plain" / "scores").exists()
+    paths = result.write(tmp_path / "full", include_scores=True)
+    assert paths["scores"].is_dir()
+    with pytest.raises(ValueError, match="anonymize"):
+        result.write(tmp_path / "anon", anonymize=True, include_scores=True)
