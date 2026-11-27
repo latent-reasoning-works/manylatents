@@ -48,6 +48,8 @@ from manylatents.benchmarking.result import (
 from manylatents.benchmarking.scores import SCORE_SCHEMA
 from manylatents.utils.exceptions import MeasurementUnavailable
 
+MIN_STRATUM_ITEMS = 10
+
 
 def _todo(name, group):
     raise NotImplementedError(f"{name} comes in {group}")
@@ -478,7 +480,93 @@ def _scored_positions(split):
     return split.scored_positions(split.seeds[0]) if split.design.unavailable is None else None
 
 
-def _value_rows(table, *, primary, n_boot, alpha, margin) -> list[tuple[dict, np.ndarray | None]]:
+def _item_arrays(table, task, pred, measure, split):
+    """Align item values and validity flags with each seed's scored items.
+
+    Args:
+        table: Score table containing item rows.
+        task: Task being summarized.
+        pred: Predictions identifying the model.
+        measure: Item measure being summarized.
+        split: Split defining scored item order for each seed.
+
+    Returns:
+        One pair of float values and boolean validity flags per seed.
+    """
+    frame = table.rows
+    frame = frame[(frame["task"] == task.name) & (frame["model"] == pred.model)
+                  & (frame["measure"] == measure.name) & (frame["level"] == "item")]
+    arrays = []
+    for seed in split.seeds:
+        items = split.scored_items(seed)
+        positions = {item: i for i, item in enumerate(items)}
+        values = np.full(len(items), np.nan, dtype=np.float64)
+        ok = np.zeros(len(items), dtype=bool)
+        for row in frame[frame["seed"] == seed].itertuples(index=False):
+            if row.item_id is None or row.item_id not in positions:
+                continue
+            i = positions[row.item_id]
+            if row.status == "ok":
+                values[i], ok[i] = row.value, True
+        arrays.append((values, ok))
+    return arrays
+
+
+def _item_stat(arrays, sel, missing_value):
+    """Return the mean over seeds of item aggregates on a repeated selection.
+
+    Args:
+        arrays: Aligned values and validity flags for each seed.
+        sel: Selected positions, possibly with repetitions.
+        missing_value: Replacement for missing items, or None to omit them.
+
+    Returns:
+        Mean of the seed aggregates.
+
+    Raises:
+        MeasurementUnavailable: A seed has no valid selected items.
+    """
+    aggregates = []
+    for values, ok in arrays:
+        selected_ok = ok[sel]
+        if selected_ok.sum() == 0:
+            raise MeasurementUnavailable("no scored items")
+        selected = values[sel]
+        aggregates.append(np.mean(
+            selected[selected_ok] if missing_value is None
+            else np.where(selected_ok, selected, missing_value)
+        ))
+    return float(np.mean(aggregates))
+
+
+def _selection_statistic(measure, arrays, y_scored, per_seed, s_rows):
+    """Return a bootstrap statistic on the shared draw, restricted to a stratum.
+
+    Args:
+        measure: Set or item measure.
+        arrays: Aligned item values and validity flags per seed, for an item measure.
+        y_scored: Truths of the scored items, for a set measure.
+        per_seed: Seed predictions in scored-item order, for a set measure.
+        s_rows: Positions of the stratum's scored items, or None for the stratum ``all``.
+
+    Returns:
+        A callable that maps resample rows to the statistic. A stratum keeps the order and the
+        repetitions of the resample rows.
+    """
+    def statistic(idx):
+        """Compute the statistic on the resample rows that fall in the stratum."""
+        sel = idx if s_rows is None else idx[np.isin(idx, s_rows)]
+        if len(sel) == 0:
+            raise MeasurementUnavailable("empty stratum")
+        if measure.level == "item":
+            return _item_stat(arrays, sel, measure.missing_value)
+        return float(np.mean([measure.fn(y_scored[sel], sp.values[sel]) for sp in per_seed]))
+
+    return statistic
+
+
+def _value_rows(table, *, primary, n_boot, alpha, margin,
+                by_stratum=False) -> list[tuple[dict, np.ndarray | None]]:
     """Build values and intervals in task, producer, and measure order.
 
     Args:
@@ -487,12 +575,10 @@ def _value_rows(table, *, primary, n_boot, alpha, margin) -> list[tuple[dict, np
         n_boot: Requested bootstrap count.
         alpha: Significance threshold for primary rows.
         margin: Nuisance margin for primary rows.
+        by_stratum: Whether to append rows for scored strata.
 
     Returns:
         Row and bootstrap vector pairs, with None vectors without an interval.
-
-    Raises:
-        NotImplementedError: A matching measure is an item measure.
     """
     pairs = []
     for task in table.tasks.values():
@@ -521,73 +607,109 @@ def _value_rows(table, *, primary, n_boot, alpha, margin) -> list[tuple[dict, np
             for measure in table.measures.values():
                 if task.kind not in measure.kinds:
                     continue
-                if measure.level == "item":
-                    raise NotImplementedError("item measures come in G5c2")
-                status = "unavailable" if pred.error is not None else "ok"
-                note = pred.error
-                if status == "ok" and missing:
-                    status, note = "unavailable", f"no prediction for {len(missing)} items"
-                value = ci_low = ci_high = se = stats = None
-                interval_parts = [interval_note(n_groups), resample_note(n_boot)]
-                if n_boot == 0:
-                    interval_parts.append("interval_off")
-                if status == "ok":
-                    try:
-                        value = float(np.mean([
-                            measure.fn(y_scored, sp.values) for sp in pred.per_seed
-                        ]))
-                    except MeasurementUnavailable as exc:
-                        status, note = "unavailable", str(exc)
-                    else:
-                        notes = []
-                        for field in ("single_class_folds", "convergence_warning_folds"):
-                            count = sum(getattr(sp.fold_result, field) for sp in pred.per_seed
-                                        if sp.fold_result is not None)
-                            label = ("single_class_train_folds"
-                                     if field == "single_class_folds" else field)
-                            if count > 0:
-                                notes.append(f"{label}={count}")
-                        note = "; ".join(notes) or None
-                        if boot is not None:
-                            try:
-                                stats = resampled(
-                                    lambda idx, fn=measure.fn, y=y_scored,
-                                    per_seed=pred.per_seed: float(np.mean([
-                                        fn(y[idx], sp.values[idx]) for sp in per_seed
-                                    ])), boot,
-                                )
-                                ci_low, ci_high, se = percentile_interval(stats)
-                            except MeasurementUnavailable as exc:
-                                ci_low = ci_high = se = stats = None
-                                interval_parts.append(f"unavailable: {exc}")
-                chance = measure.chance(y_scored) if design.unavailable is None else None
-                marked = primary.marks(kind=task.kind, measure=measure.name,
-                                       model=pred.model, reader=meta.get("reader"))
-                identifier = (cell_id(rf["representation"], task.name, meta["reader"],
-                                      measure.name) if meta.get("reader") is not None
-                              else cell_id(pred.model, task.name, "", measure.name))
-                row = dict.fromkeys(ROW_FIELDS)
-                row.update(rf)
-                row.update(
-                    cell_id=identifier, target=task.name, target_kind=task.kind,
-                    target_role=task.role, target_source=task.source, measure=measure.name,
-                    primary=marked, value=value, ci_low=ci_low, ci_high=ci_high, se=se,
-                    chance=chance,
-                    higher_is_better=(task.role == "signal") == measure.higher_is_better,
-                    status=status, note=note, alpha=alpha if marked else None,
-                    margin=margin if marked else None, n_rows=design.n_rows,
-                    n_rows_removed=design.n_rows_removed, n_groups=n_groups,
-                    n_classes=design.n_classes, min_class_count=design.min_class_count,
-                    groups_per_class_min=design.groups_per_class_min,
-                    unreachable_classes=json.dumps(list(design.unreachable_classes)),
-                    n_rows_unreachable=design.n_rows_unreachable, fold_scheme=design.fold_scheme,
-                    folds=design.n_folds, seeds="|".join(map(str, seeds)),
-                    split_id="|".join(design.split_ids) or None,
-                    interval_note="; ".join(part for part in interval_parts if part) or None,
-                    module_version=MODULE_VERSION, producer=pred.model, stratum="all",
-                )
-                block.append(({key: val.item() if isinstance(val, np.generic) else val
-                               for key, val in row.items()}, stats))
+                arrays = (_item_arrays(table, task, pred, measure, split)
+                          if measure.level == "item" and pred.error is None else None)
+                selections = [("all", np.arange(len(scored)) if scored is not None else None)]
+                if by_stratum and task.strata is not None and scored is not None:
+                    scored_strata = np.array([
+                        task.strata[task.index[item]] for item in split.scored_items(seeds[0])
+                    ], dtype=object)
+                    selections.extend((label, np.flatnonzero(scored_strata == label))
+                                      for label in sorted(set(scored_strata)))
+                for selection, (label, rows) in enumerate(selections):
+                    is_stratum = selection > 0
+                    status = "unavailable" if pred.error is not None else "ok"
+                    note = pred.error
+                    if status == "ok" and is_stratum and len(rows) < MIN_STRATUM_ITEMS:
+                        status = "unavailable"
+                        note = f"fewer than 10 items in the stratum ({len(rows)})"
+                    if status == "ok" and measure.level == "set" and missing:
+                        status, note = "unavailable", f"no prediction for {len(missing)} items"
+                    value = ci_low = ci_high = se = stats = None
+                    interval_parts = [interval_note(n_groups), resample_note(n_boot)]
+                    if n_boot == 0:
+                        interval_parts.append("interval_off")
+                    if status == "ok":
+                        try:
+                            if measure.level == "item":
+                                value = _item_stat(arrays, rows, measure.missing_value)
+                            elif is_stratum:
+                                value = float(np.mean([
+                                    measure.fn(y_scored[rows], sp.values[rows])
+                                    for sp in pred.per_seed
+                                ]))
+                            else:
+                                value = float(np.mean([
+                                    measure.fn(y_scored, sp.values) for sp in pred.per_seed
+                                ]))
+                        except MeasurementUnavailable as exc:
+                            status, note = "unavailable", str(exc)
+                        else:
+                            notes = []
+                            for field in ("single_class_folds", "convergence_warning_folds"):
+                                count = sum(getattr(sp.fold_result, field) for sp in pred.per_seed
+                                            if sp.fold_result is not None)
+                                counter_label = ("single_class_train_folds"
+                                                 if field == "single_class_folds" else field)
+                                if count > 0:
+                                    notes.append(f"{counter_label}={count}")
+                            if measure.level == "item" and measure.missing_value is None:
+                                count = sum(np.count_nonzero(~ok[rows]) for _, ok in arrays)
+                                if count > 0:
+                                    notes.append(f"items_missing={count}")
+                            note = "; ".join(notes) or None
+                            if boot is not None:
+                                try:
+                                    if measure.level == "set" and not is_stratum:
+                                        stats = resampled(
+                                            lambda idx, fn=measure.fn, y=y_scored,
+                                            per_seed=pred.per_seed: float(np.mean([
+                                                fn(y[idx], sp.values[idx]) for sp in per_seed
+                                            ])), boot,
+                                        )
+                                    else:
+                                        stats = resampled(_selection_statistic(
+                                            measure, arrays, y_scored, pred.per_seed,
+                                            rows if is_stratum else None,
+                                        ), boot)
+                                    ci_low, ci_high, se = percentile_interval(stats)
+                                except MeasurementUnavailable as exc:
+                                    ci_low = ci_high = se = stats = None
+                                    interval_parts.append(f"unavailable: {exc}")
+                    chance = (measure.chance(y_scored[rows] if is_stratum else y_scored)
+                              if design.unavailable is None and measure.chance is not None
+                              else None)
+                    marked = primary.marks(kind=task.kind, measure=measure.name,
+                                           model=pred.model, reader=meta.get("reader"),
+                                           stratum=label)
+                    identifier = (cell_id(rf["representation"], task.name, meta["reader"],
+                                          measure.name) if meta.get("reader") is not None
+                                  else cell_id(pred.model, task.name, "", measure.name))
+                    if is_stratum:
+                        identifier = sha12(identifier + "\x1f" + label)
+                    row = dict.fromkeys(ROW_FIELDS)
+                    row.update(rf)
+                    row.update(
+                        cell_id=identifier, target=task.name, target_kind=task.kind,
+                        target_role=task.role, target_source=task.source, measure=measure.name,
+                        primary=marked, value=value, ci_low=ci_low, ci_high=ci_high, se=se,
+                        chance=chance,
+                        higher_is_better=(task.role == "signal") == measure.higher_is_better,
+                        status=status, note=note, alpha=alpha if marked else None,
+                        margin=margin if marked else None, n_rows=design.n_rows,
+                        n_rows_removed=design.n_rows_removed, n_groups=n_groups,
+                        n_classes=design.n_classes, min_class_count=design.min_class_count,
+                        groups_per_class_min=design.groups_per_class_min,
+                        unreachable_classes=json.dumps(list(design.unreachable_classes)),
+                        n_rows_unreachable=design.n_rows_unreachable,
+                        fold_scheme=design.fold_scheme,
+                        folds=design.n_folds, seeds="|".join(map(str, seeds)),
+                        split_id="|".join(design.split_ids) or None,
+                        interval_note="; ".join(part for part in interval_parts if part) or None,
+                        module_version=MODULE_VERSION, producer=pred.model, stratum=label,
+                    )
+                    block.append(({key: val.item() if isinstance(val, np.generic) else val
+                                   for key, val in row.items()}, stats))
             seconds = float(meta.get("seconds", 0.0)) + (time.perf_counter() - start)
             for row, _ in block:
                 row["seconds"] = seconds
@@ -754,9 +876,8 @@ def summarize(table, *, primary, n_boot=1000, n_permutations=99, alpha=0.05, mar
             )
     if baseline is not None and baseline not in {p.model for p in table.predictions.values()}:
         raise ValueError(f"baseline {baseline!r} is not a model in the score table")
-    if by_stratum and any(task.strata is not None for task in table.tasks.values()):
-        raise NotImplementedError("strata come in G5c2")
-    pairs = _value_rows(table, primary=primary, n_boot=n_boot, alpha=alpha, margin=margin)
+    pairs = _value_rows(table, primary=primary, n_boot=n_boot, alpha=alpha, margin=margin,
+                        by_stratum=by_stratum)
     plans, plan_errors = {}, {}
     fixed_plans, fixed_plan_errors = {}, {}
     for task in table.tasks.values():
