@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the fitted graph and membership. The `_vietoris_rips` default remains `max_dim=2`.
 
 ### Added
+- Release notes: one note per release in `docs/notes/`, in the docs under Notes, and `.github/release.yml`
+  to group the notes that GitHub generates.
 - `manylatents.evals` (v0.1): `run_benchmark` scores representations of the same rows against
   targets with baseline, kNN and linear readers on fixed folds (grouped when groups are given),
   with paired bootstrap intervals, a permutation null and one decision per representation and

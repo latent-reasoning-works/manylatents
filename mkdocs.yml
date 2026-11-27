@@ -36,3 +36,6 @@ nav:
   - Probing: probing.md
   - Testing: testing.md
   - Contributing: contributing.md
+  - Notes:
+      - notes/index.md
+      - Next release (draft): notes/unreleased.md
