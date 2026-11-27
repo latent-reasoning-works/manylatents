@@ -149,6 +149,70 @@ summarizes. A Hydra config group comes later.
 `run_benchmark` must give the same rows as the code on the branch today. A regression test freezes the current rows of
 the guide's quick start and of three test fixtures, and compares them field by field.
 
+### 4.1 Wiring into `main.py` and `api.run`
+
+The split between `main.py` (builds everything from the Hydra config) and `api.run` (resolves the same things from Python
+arguments), both handing off to `run_experiment`, does not change. Evals join it like metrics do:
+
+- A config group `configs/evals/` (`default.yaml`, and suites under `configs/evals/suite/`).
+- `main.py`: `_instantiate_evals(cfg)`, beside `_instantiate_sampling`; `run_experiment(..., evals=...)`.
+- `api.run(..., evals=None)`: an explicit argument, resolved like `_resolve_metrics`. `api.run` already takes `**kwargs`,
+  so `evals` must be named.
+- `run_experiment` passes `targets` and `benchmark` to the `evaluate()` call it already makes. The datamodule's data is
+  `pre`; the fitted algorithm's output is `post`.
+
+```yaml
+# configs/evals/default.yaml
+targets:
+  - {from: labels, kind: categorical, role: signal}
+  - {from: metadata.batch, kind: categorical, role: nuisance}
+groups: metadata.donor
+benchmark: {folds: 5, n_permutations: 99}
+```
+
+`main` and `api.run` fit one algorithm per run; a suite compares many. The score table bridges them: each Hydra multirun
+job writes its rows, and `summarize` reads them all after the sweep. `summarize` refuses rows whose `split_id` or suite
+digest differ.
+
+### 4.2 Trained and pretrained models
+
+| Case | `post` | `pre` | `fit_scope` |
+|---|---|---|---|
+| A `LatentModule` fitted on all rows | the output | `dataset.data` | `all_rows` |
+| A Lightning model trained on the train split | `encode()` of the test rows | `dataset.data` of the same rows | `train_rows` |
+| A pretrained encoder (the omics foundation encoders, an LLM) | its embeddings, one representation per layer | a numeric baseline the caller names (k-mer counts, one-hot), or none | `external` |
+
+- `pre` is built only from a numeric matrix. A dataset whose data are sequences or strings gives `post` only, unless the
+  caller names a `pre` representation.
+- `fit_scope="external"` is new. Its row metadata records the model's training cutoff or data source when known. A
+  pretrained model may have seen the evaluated items; with `external` and no cutoff, the primary row's note says so.
+- Labels in split mode need #344 phase 0 (labels reach the module in split mode). When it lands, its engine `Split` is made
+  from a `SplitPlan`, so the training split and the eval folds are one split.
+- Several layers: `evaluate()` accepts a mapping of layer name to array as `embeddings` when targets are passed; each
+  becomes a `post` representation, so layers are compared with paired differences.
+
+### 4.3 Sources of representations, and loaded probes
+
+Every component that makes activations is a source of representations; a probe is a reader.
+
+| Source | Where | Representations |
+|---|---|---|
+| Algorithms | manylatents | the output of a `LatentModule` or Lightning model |
+| Training hooks (`lightning/hooks.py`) | manylatents | activations per (layer, epoch): a probe curve over training |
+| Foundation encoders | manylatents-omics | one per layer, `fit_scope="external"` |
+| Hidden states of a language model | manyagents (`inference.py`, `TraceStore`) | one per layer, with the pooling recorded; the targets are the trace's `success` or `score`; the groups are problem ids |
+
+- Metadata conventions on a representation: `model`, `layer`, `epoch`, `pooling`.
+- The adapter from `TraceStore` to tasks and representations lives in manyagents, which already imports manylatents.
+  manylatents never imports manyagents.
+- **Saved probes.** A linear probe is saved as numpy arrays (the scaler and the coefficients, `.npz`) and a JSON record:
+  the `split_id` it was trained on, the source representation's fingerprint and dimension, `model`, `layer`, `pooling`,
+  the measure names and the module version. No pickle. A kNN probe is saved as a reference to its training
+  representation and items, not as a copy.
+- **`LoadedProbe(path)`** is a producer: it applies a saved probe to a new representation with an `external` split,
+  after it checks the dimension. It covers transfer, for example a probe trained on one model's layer 12 and tested on
+  another model or on new data. Its null is `fixed_predictions`.
+
 ## 5. Where the current code goes
 
 | Branch module | v0.1 revised |
@@ -175,7 +239,11 @@ constructor of a row-aligned `Task`.
   status, not a number.
 - `external` and `holdout` splits: the producer never sees a test item in training (a spy producer).
 - `Suite.digest()` changes when any task, producer, measure or option changes, and not otherwise.
-- `SplitPlan` → engine `Split`: the train and test rows match.
+- `fit_scope="external"`, a sequence dataset (post only), a named numeric `pre`, and a mapping of layers in `evaluate()`.
+- Save a linear probe, load it with `LoadedProbe`, and get the same predictions; a dimension mismatch is refused; the
+  file holds no pickle.
+- Wiring: `api.run(evals=...)` and `main.py` with `evals=default` give the same benchmark rows as a direct call; two
+  multirun jobs' score tables merge, and tables with different `split_id` or suite digest are refused.
 - Every rule test of the branch keeps passing.
 
 ## 7. Not in v0.1
@@ -185,9 +253,19 @@ constructor of a row-aligned `Task`.
 - A structure scorer. The interface reads its per-item table; running the tool is the engine's job.
 - Parquet, a Hydra config group, ranking measures.
 
-## 8. Open questions
+## 8. Calls taken by default (César can overrule)
 
-1. The `fixed_predictions` null tests association with the truth, not the skill of a refitted model. Is that the null we
-   want to report for given predictions, or only intervals and `model_minus_model`?
-2. The name "producer". Alternatives: "model", "predictor". "Model" collides with manylatents modules.
-3. Strata with the group bootstrap: resample within the whole task (this design) or within each stratum.
+1. The `fixed_predictions` null is reported for given predictions and loaded probes, named as such in `null_kind`.
+2. The name is "producer".
+3. With strata, the bootstrap resamples the whole task, and each stratum is computed on its resampled items.
+
+## 9. Open question: the names of the two top levels
+
+`evaluate()` and `evals` are near-homonyms, and `evals/measures.py` duplicates what the metric registry is for. Proposed,
+since nothing is released:
+
+- `manylatents.metrics` holds every measure, geometric and supervised: the four array measures and the item measures
+  move into the registry, with a level and a target in their signature.
+- The protocol package (tasks, splits, producers, score table, statistics, suites) is named for what it does:
+  `manylatents.benchmarks` rather than `manylatents.evals`.
+- `evaluate()` keeps its name as the one front door: metrics only without targets, the benchmark with them.
