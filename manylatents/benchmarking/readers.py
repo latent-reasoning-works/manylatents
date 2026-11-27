@@ -91,7 +91,7 @@ class FoldNeighbors:
 
 
 @dataclass(frozen=True, eq=False)
-class Predictions:
+class FoldPredictions:
     """Pooled out-of-fold predictions of one reader, with fold counters."""
 
     values: np.ndarray
@@ -279,7 +279,7 @@ def make_estimator(name: str, kind: str, seed: int, *, sparse: bool,
 
 
 def out_of_fold(spec: ReaderSpec, X, y: np.ndarray, fold: np.ndarray, *, kind: str, seed: int,
-                n_classes: int | None = None) -> Predictions:
+                n_classes: int | None = None) -> FoldPredictions:
     """Fit the reader on the train rows of each fold and predict its test rows.
 
     A categorical fold whose train rows hold one class predicts that class without a fit. A
@@ -317,7 +317,7 @@ def out_of_fold(spec: ReaderSpec, X, y: np.ndarray, fold: np.ndarray, *, kind: s
             single_class_folds = sum(
                 int(np.unique(y[fold != f]).size == 1) for f in range(int(fold.max()) + 1)
             )
-        return Predictions(values, neighbors, single_class_folds, 0)
+        return FoldPredictions(values, neighbors, single_class_folds, 0)
     values = np.empty(len(y), dtype=np.int64 if categorical else np.float64)
     for f in range(int(fold.max()) + 1):
         train = np.flatnonzero(fold != f)
@@ -343,7 +343,7 @@ def out_of_fold(spec: ReaderSpec, X, y: np.ndarray, fold: np.ndarray, *, kind: s
         if not categorical and not np.all(np.isfinite(p)):
             raise MeasurementUnavailable("the reader returned non-finite predictions")
         values[test] = p
-    return Predictions(values, None, single_class_folds, convergence_warning_folds)
+    return FoldPredictions(values, None, single_class_folds, convergence_warning_folds)
 
 
 def reader_params(spec: ReaderSpec, kind: str, *, sparse: bool,
@@ -406,6 +406,6 @@ def holdout_knn_predict(neighbors: FoldNeighbors, y: np.ndarray, kind: str,
 
 
 def fit_predict_holdout(spec: ReaderSpec, X, y: np.ndarray, train, test, *, kind: str,
-                        seed: int, n_classes: int | None = None) -> Predictions:
+                        seed: int, n_classes: int | None = None) -> FoldPredictions:
     """Fit the reader on the train rows of a holdout and predict its test rows (G3a)."""
     raise NotImplementedError("fit_predict_holdout comes in G3a")

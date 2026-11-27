@@ -17,7 +17,7 @@ from manylatents.benchmarking.readers import (
     BUILTIN_READERS,
     KNN_NEIGHBORS,
     FoldNeighbors,
-    Predictions,
+    FoldPredictions,
     ReaderSpec,
     factory_name,
     fit_predict_holdout,
@@ -110,7 +110,7 @@ def test_custom_factory_gets_kind_and_seed(synth):
     X, labels = synth.blobs(n=120)
     y = _codes(labels)
     pred = out_of_fold(spec, X, y, _kfold_vector(120), kind="categorical", seed=7, n_classes=3)
-    assert isinstance(pred, Predictions)
+    assert isinstance(pred, FoldPredictions)
     assert calls == [("categorical", 7)] * 5
     assert pred.neighbors is None
 
