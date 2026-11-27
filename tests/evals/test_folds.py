@@ -51,7 +51,7 @@ def test_group_folds_do_not_read_labels():
     assert a.unavailable is None and b.unavailable is None
     assert a.removed_classes == () and b.removed_classes == ()
     assert len(a.fold_vectors) == 2
-    for fa, fb in zip(a.fold_vectors, b.fold_vectors):
+    for fa, fb in zip(a.fold_vectors, b.fold_vectors, strict=True):
         np.testing.assert_array_equal(fa, fb)
     assert a.split_ids == b.split_ids
 
@@ -178,7 +178,7 @@ def test_split_id_is_the_sha256_prefix_of_the_fold_vector():
     y = np.array(["a", "b"] * 50, dtype=object)
     design = prepare_target(Target("y", y, kind="categorical"), folds=5, seeds=(0, 1))
     assert len(design.split_ids) == 2
-    for fold, sid in zip(design.fold_vectors, design.split_ids):
+    for fold, sid in zip(design.fold_vectors, design.split_ids, strict=True):
         expected = hashlib.sha256(
             np.ascontiguousarray(fold, dtype=np.int64).tobytes()).hexdigest()[:12]
         assert sid == expected
