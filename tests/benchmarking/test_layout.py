@@ -12,7 +12,7 @@ OLD_TESTS = "tests." + "evals"
 
 
 def test_no_evals_package():
-    """A stale local manylatents/evals/__pycache__/ folder fails this test on purpose.
+    """A stale local __pycache__/ folder at the old package path fails this test on purpose.
 
     A folder holding only __pycache__ is found as a namespace package; remove the folder.
     """
