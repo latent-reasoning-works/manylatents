@@ -276,6 +276,16 @@ Read `post_minus_pre` as what a `knn` or `linear` reader can still get from the 
 measure "what the embedding kept". For a nuisance target, a negative difference is the good direction: `higher_is_better` is
 false. In Quick start, `knn` with `balanced_accuracy` for `cell_type` gives −0.180 and interval [−0.210, −0.149].
 
+`reader_minus_baseline` is biased in favour of the reader. In v0.1 the `baseline` reader is fitted on the train rows of
+each fold, as the other readers are. Its prediction is the most frequent class or the mean of those train rows. When a test
+fold holds more rows of a class or higher values, its train rows hold fewer, so the prediction moves opposite to the
+held-out truth. On data without signal, `baseline` is therefore below chance: `spearman` below 0 and `balanced_accuracy`
+below 1/K. A reader then shows a gain over `baseline` on pure noise. The bias is largest with groups and a target that is
+constant within groups. For example, with 12 groups in two classes and noise data, the `baseline` balanced accuracy is about
+0.3, not 0.5. With 400 rows, a continuous target and no groups, the `baseline` spearman is about −0.09. Do not read
+`reader_minus_baseline` as a test against no signal. The decision of a primary row uses the null, not `baseline`, so the
+bias does not change it.
+
 `cell_id` is the first 12 hex digits of the SHA-256 of the representation, target, reader and measure names. A comparison identifies
 its rows with `cell_id_a` and `cell_id_b`. Its `pair_id` hashes the comparison kind and those two cell ids. `descriptive_a`
 and `descriptive_b` flag rows whose pipeline saw the target or whose target is derived. A difference against a descriptive
