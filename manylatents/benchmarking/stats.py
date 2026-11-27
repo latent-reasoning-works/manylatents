@@ -9,10 +9,11 @@ import json
 import math
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from numbers import Real
 
 import numpy as np
+import pandas as pd
 
 from manylatents.benchmarking.inputs import as_int, rng_for, sha12
 from manylatents.benchmarking.measures import is_primary, measures_for
@@ -45,16 +46,12 @@ from manylatents.benchmarking.result import (
     cell_id,
     pair_id,
 )
-from manylatents.benchmarking.scores import SCORE_SCHEMA
+from manylatents.benchmarking.scores import SCORE_FIELDS, SCORE_SCHEMA, ScoreTable, protocol_id
 from manylatents.utils.exceptions import MeasurementUnavailable
 
 MIN_STRATUM_ITEMS = 10
 
 DEFAULT_COMPARISONS = ("post_minus_pre", "model_minus_baseline", "model_minus_model")
-
-
-def _todo(name, group):
-    raise NotImplementedError(f"{name} comes in {group}")
 
 
 def _null_fields(measure, design, preds, plan, plan_error, *, primary, status, value,
@@ -1092,6 +1089,120 @@ def build_summary_manifest(table, *, arguments, plans, protocol) -> dict:
     return manifest
 
 
-def merge_scores(tables):
-    """Merge the score tables of several jobs (G5d)."""
-    _todo("merge_scores", "G5d")
+def _same_predictions(a, b):
+    """Check prediction errors, seeds, arrays, and saved neighbors for equality."""
+    if a.error != b.error or len(a.per_seed) != len(b.per_seed):
+        return False
+    for own, other in zip(a.per_seed, b.per_seed, strict=True):
+        if own.seed != other.seed:
+            return False
+        for field in ("item_ids", "folds", "missing"):
+            if not np.array_equal(getattr(own, field), getattr(other, field)):
+                return False
+        present = ~np.asarray(own.missing, dtype=bool)
+        if not np.array_equal(own.values[present], other.values[present]):
+            return False
+        own_result, other_result = own.fold_result, other.fold_result
+        if own_result is None or other_result is None:
+            if own_result is not other_result:
+                return False
+            continue
+        own_neighbors, other_neighbors = own_result.neighbors, other_result.neighbors
+        if own_neighbors is None or other_neighbors is None:
+            if own_neighbors is not other_neighbors:
+                return False
+            continue
+        if own_neighbors.n_neighbors != other_neighbors.n_neighbors:
+            return False
+        for field in ("test_rows", "neighbor_rows"):
+            own_arrays = getattr(own_neighbors, field)
+            other_arrays = getattr(other_neighbors, field)
+            if len(own_arrays) != len(other_arrays):
+                return False
+            if not all(np.array_equal(x, y) for x, y in zip(own_arrays, other_arrays, strict=True)):
+                return False
+    return True
+
+
+def merge_scores(tables: Mapping[str, ScoreTable]) -> ScoreTable:
+    """Merge compatible jobs, prefixing post models and keeping shared predictions once.
+
+    Args:
+        tables: Nonempty mapping from string job labels to score tables, in merge order.
+            The first table supplies the reference tasks, splits, and measures.
+
+    Returns:
+        A score table with prefixed post models and representations, deduplicated other
+        models, and no live producers. Input tables are unchanged.
+
+    Raises:
+        TypeError: Tables is not a mapping of string labels to ScoreTable objects.
+        ValueError: Tables is empty, tasks, splits, or protocols differ, shared predictions
+            differ, or a renamed model collides with another model.
+    """
+    if not isinstance(tables, Mapping):
+        raise TypeError("tables must be a mapping of string labels to ScoreTable objects")
+    if not tables:
+        raise ValueError("tables must not be empty")
+    if not all(isinstance(label, str) and isinstance(table, ScoreTable)
+               for label, table in tables.items()):
+        raise TypeError("tables must map string labels to ScoreTable objects")
+    first = next(iter(tables))
+    reference = tables[first]
+    for label, table in tables.items():
+        if set(table.tasks) != set(reference.tasks):
+            raise ValueError(f"score table {label!r} differs from {first!r}: tasks")
+    for label, table in tables.items():
+        for task in reference.tasks:
+            if table.splits[task].split_id != reference.splits[task].split_id:
+                raise ValueError(f"score table {label!r} differs from {first!r}: split_id")
+    reference_protocols = {
+        task: protocol_id({task: value}, {task: reference.splits[task]}, reference.measures)
+        for task, value in reference.tasks.items()
+    }
+    for label, table in tables.items():
+        for task in reference.tasks:
+            current = protocol_id({task: table.tasks[task]}, {task: table.splits[task]},
+                                  table.measures)
+            if current != reference_protocols[task]:
+                raise ValueError(f"score table {label!r} differs from {first!r}: protocol_id")
+
+    predictions, kept_labels, renamed = {}, {}, set()
+    frames = []
+    for label, table in tables.items():
+        frame = table.rows.copy()
+        keep = np.ones(len(frame), dtype=bool)
+        for (task, model), pred in table.predictions.items():
+            selected = ((table.rows["task"] == task) & (table.rows["model"] == model))
+            if pred.meta.get("stage") == "post":
+                name = f"{label}:{model}"
+                key = (task, name)
+                if key in predictions:
+                    raise ValueError(f"duplicate model {name!r}")
+                rf = pred.meta["row_fields"]
+                rep = rf["representation"]
+                new_meta = {**pred.meta, "row_fields": {
+                    **rf, "representation": f"{label}:{rep}" if rep is not None else None,
+                }}
+                predictions[key] = replace(pred, model=name, meta=new_meta)
+                renamed.add(key)
+                frame.loc[selected, "model"] = name
+            else:
+                key = (task, model)
+                if key in renamed:
+                    raise ValueError(f"duplicate model {model!r}")
+                if key in predictions:
+                    if not _same_predictions(predictions[key], pred):
+                        kept_label = kept_labels[key]
+                        raise ValueError(f"{model} differs between {kept_label} and {label}")
+                    keep &= ~selected.to_numpy()
+                    continue
+                predictions[key] = pred
+            kept_labels[key] = label
+        frames.append(frame.loc[keep, list(SCORE_FIELDS)])
+    rows = pd.concat(frames, ignore_index=True).astype(object)
+    return ScoreTable(
+        rows=rows, tasks=reference.tasks, splits=reference.splits,
+        predictions=predictions, producers={}, measures=reference.measures,
+        protocol_id=protocol_id(reference.tasks, reference.splits, reference.measures),
+    )
