@@ -579,6 +579,11 @@ def evaluate(
             name: array.detach().cpu().numpy() if torch.is_tensor(array) else array
             for name, array in embeddings.items()
         }
+        for name, array in embeddings.items():
+            if not hasattr(array, "shape"):
+                raise TypeError(
+                    f"layer {name!r} must be an array or a tensor, not {type(array).__name__}"
+                )
 
     if benchmark is not None and targets is None:
         raise ValueError("benchmark requires targets")

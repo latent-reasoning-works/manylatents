@@ -145,3 +145,9 @@ def test_layer_named_data_is_allowed_without_the_automatic_pre():
                    targets="labels", benchmark={**FAST, "pre": False})
     assert {row["representation"] for row in _rows(out)} == {"data", "b"}
 
+
+def test_a_layer_that_is_not_an_array_raises_type_error():
+    data, emb, labels = _blobs()
+    with pytest.raises(TypeError, match="layer 'a'"):
+        evaluate({"a": emb.tolist()}, dataset=Labelled(data, labels), targets="labels",
+                 benchmark=FAST)
