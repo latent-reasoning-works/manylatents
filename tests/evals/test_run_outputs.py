@@ -46,6 +46,23 @@ def test_post_minus_pre_detects_a_dropped_signal(synth):
     assert comparison["ci_high"] < 0
 
 
+def test_post_minus_pre_pairs_the_bootstrap_draws(synth):
+    # post = pre + small noise: on shared draws the two resamples move together, so the paired
+    # interval is much narrower than either row's own interval. Separate draws per
+    # representation would make it about 1.4 times wider than a row's interval instead.
+    X, y = synth.blobs(n=600, separation=0.8)
+    post = X + 1e-2 * np.random.default_rng(7).normal(size=X.shape)
+    reps = [Representation("pre", X, stage="pre"), Representation("post", post, stage="post")]
+    result = run_benchmark(reps, [Target("y", y, kind="categorical")], readers=("knn",),
+                           n_boot=200, n_permutations=0)
+    comparison = _one(result, comparison="post_minus_pre", measure="balanced_accuracy")
+    widths = [row["ci_high"] - row["ci_low"] for row in result.rows
+              if row["measure"] == "balanced_accuracy"]
+    assert len(widths) == 2
+    assert min(widths) > 0.02
+    assert comparison["ci_high"] - comparison["ci_low"] < 0.5 * min(widths)
+
+
 def test_reader_minus_baseline(synth):
     X, y = synth.blobs(n=600)
     result = run_benchmark([Representation("pre", X, stage="pre")],

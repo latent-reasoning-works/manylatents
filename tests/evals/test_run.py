@@ -4,15 +4,20 @@ Two tests use the next-seed rule of the plan: if an assertion that can fail for 
 change the data seed to the next integer and run the test once more (one retry at most). Their
 seeds are NOISE_DATA_SEED and GROUP_LEAK_DATA_SEED.
 """
+import hashlib
 import json
 import tracemalloc
 
 import numpy as np
 import pytest
 import scipy.sparse as sp
-from sklearn.neighbors import NearestCentroid
+from sklearn.metrics import balanced_accuracy_score, f1_score
+from sklearn.model_selection import LeaveOneGroupOut
+from sklearn.neighbors import KNeighborsClassifier, NearestCentroid
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
-from manylatents.evals.inputs import Representation, Target
+from manylatents.evals.inputs import Representation, Target, subsample_rows
 from manylatents.evals.result import ROW_FIELDS
 from manylatents.evals.run import run_benchmark
 
@@ -133,6 +138,19 @@ def test_six_groups_exact_null_is_not_decidable(synth):
     assert row["p_value"] >= 0.1 - 1e-9
     assert row["decision"] == "not_decidable"
     assert "few_groups" in row["interval_note"]
+    assert row["null_note"] is None
+
+
+def test_unequal_group_sizes_are_noted_in_the_row():
+    rng = np.random.default_rng(0)
+    group_of_row = np.repeat(np.arange(6), [30, 40, 50, 60, 70, 80])
+    codes = group_of_row % 2
+    X = rng.normal(size=(330, 8)) + 3.0 * codes[:, None]
+    target = Target("y", _labels("c", codes), kind="categorical",
+                    groups=_labels("g", group_of_row))
+    row = _primary(run_benchmark(_data(X), [target], **RUN), "data", "y")
+    assert row["null_unit"] == "groups"
+    assert row["null_note"] == "group_sizes_unequal"
 
 
 def test_six_groups_in_three_classes_ties_raise_the_min_p(synth):
@@ -165,6 +183,70 @@ def test_mixed_batch_is_below_margin():
     target = Target("batch", _labels("b", codes), kind="categorical", role="nuisance")
     result = run_benchmark(_data(X), [target], **RUN)
     assert _primary(result, "data", "batch")["decision"] == "below_margin"
+
+
+def test_nuisance_decision_uses_the_upper_bound():
+    # A weak batch near the margin: the lower bound is within the margin and the upper bound is
+    # not, so only the 97.5th percentile gives not_below_margin.
+    rng = np.random.default_rng(0)
+    codes = rng.permutation(np.arange(300) % 2)
+    X = rng.normal(size=(300, 8)) + 0.3 * codes[:, None]
+    target = Target("batch", _labels("b", codes), kind="categorical", role="nuisance")
+    result = run_benchmark(_data(X), [target], readers=("knn",), n_boot=300, n_permutations=99)
+    row = _primary(result, "data", "batch")
+    reference = min(row["null_mean"], row["chance"])
+    assert row["ci_low"] - reference < row["margin"] <= row["ci_high"] - reference
+    assert row["decision"] == "not_below_margin"
+
+
+def _offset_groups(seed):
+    """12 groups of 50 rows, codes = group % 2 (constant within each group), and a random
+    offset of scale 1.5 per group that does not depend on the codes."""
+    rng = np.random.default_rng(seed)
+    group_of_row = np.repeat(np.arange(12), 50)
+    X = rng.normal(size=(600, 8)) + 1.5 * rng.normal(size=(12, 8))[group_of_row]
+    return X, group_of_row % 2, group_of_row
+
+
+def test_grouped_intervals_resample_whole_groups():
+    # Whole-group draws over 12 groups give intervals about 0.3 wide here; row draws over the
+    # same 600 rows give about 0.08, and the nuisance row would then become below_margin.
+    X, codes, group_of_row = _offset_groups(seed=0)
+    groups = _labels("g", group_of_row)
+    targets = [Target("y", _labels("c", codes), kind="categorical", groups=groups),
+               Target("batch", _labels("b", codes), kind="categorical", role="nuisance",
+                      groups=groups)]
+    result = run_benchmark(_data(X), targets, readers=("knn",), n_boot=300, n_permutations=99)
+    for name in ("y", "batch"):
+        row = _primary(result, "data", name)
+        assert row["n_groups"] == 12
+        assert row["ci_high"] - row["ci_low"] > 0.2
+    batch = _primary(result, "data", "batch")
+    assert batch["n_rows_unreachable"] == 0
+    assert batch["ci_high"] - min(batch["null_mean"], batch["chance"]) >= batch["margin"]
+    assert batch["decision"] == "not_below_margin"
+
+
+def test_value_is_the_measure_of_the_pooled_predictions():
+    # Four groups of unequal size, one class per group, leave one group out: every test fold
+    # lacks a class, and the mean of the per-fold measures differs from the pooled measure.
+    rng = np.random.default_rng(0)
+    group_of_row = np.repeat(np.arange(4), [40, 120, 60, 180])
+    codes = group_of_row % 2
+    X = (rng.normal(size=(400, 6)) + 0.7 * codes[:, None]
+         + rng.normal(size=(4, 6))[group_of_row])
+    target = Target("y", _labels("c", codes), kind="categorical",
+                    groups=_labels("g", group_of_row))
+    result = run_benchmark(_data(X), [target], readers=("knn",), n_boot=0, n_permutations=0)
+    pred = np.empty(400, dtype=np.int64)
+    for train, test in LeaveOneGroupOut().split(X, codes, group_of_row):
+        model = make_pipeline(StandardScaler(), KNeighborsClassifier(n_neighbors=15))
+        pred[test] = model.fit(X[train], codes[train]).predict(X[test])
+    balanced = _one(result, measure="balanced_accuracy")
+    assert balanced["fold_scheme"] == "leave_one_group_out"
+    assert balanced["value"] == pytest.approx(balanced_accuracy_score(codes, pred), abs=1e-12)
+    assert _one(result, measure="macro_f1")["value"] == pytest.approx(
+        f1_score(codes, pred, average="macro"), abs=1e-12)
 
 
 def test_batch_with_one_group_per_class_is_not_decidable():
@@ -289,11 +371,12 @@ def test_several_seeds_average_the_pooled_values(synth):
     assert both["value"] == pytest.approx((first + second) / 2)
 
 
-def test_max_rows_subsamples_once(synth):
+@pytest.mark.parametrize("seeds", [(0,), (0, 1)], ids=["one_seed", "two_seeds"])
+def test_max_rows_subsamples_once(synth, seeds):
     X, y = synth.blobs(n=1200)
     t = X[:, 0] + 0.1 * np.random.default_rng(5).normal(size=1200)
     targets = [Target("t", t, kind="continuous"), Target("y", y, kind="categorical")]
-    result = run_benchmark(_data(X), targets, max_rows=600, **RUN)
+    result = run_benchmark(_data(X), targets, max_rows=600, seeds=seeds, **RUN)
     assert all(row["n_rows"] == 600 for row in result.rows)
     subsample = result.manifest["subsample"]
     assert subsample["n_rows_input"] == 1200
@@ -302,6 +385,9 @@ def test_max_rows_subsamples_once(synth):
     assert subsample["seed"] == 0
     assert subsample["stratified_by"] == "y"
     assert _is_hex(subsample["rows_sha256"], 64)
+    first_seed_rows = subsample_rows(1200, 600, targets[1].values, 0)
+    assert subsample["rows_sha256"] == hashlib.sha256(
+        first_seed_rows.astype(np.int64).tobytes()).hexdigest()
     for row in _rows(result, target="y"):
         assert row["n_classes"] == 3
         assert row["min_class_count"] == 200
