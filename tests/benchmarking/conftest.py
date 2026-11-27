@@ -1,4 +1,5 @@
 """Synthetic data for the manylatents.benchmarking tests: seeded, at most 3,000 rows, no network."""
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -52,7 +53,8 @@ def fixture_table(name):
     steps 1 to 5 of the benchmarking plan: ``target.as_task(item_ids)``, ``make_splits``, one
     ``ReaderProducer(rep, spec)`` per representation and reader (representation-major),
     ``produce``, and ``score`` with ``measures_for(task.kind)``, concatenated over tasks. It is
-    not used for ``continuous_subsample`` (no subsample here).
+    not used for ``continuous_subsample`` (no subsample here). Like ``run_suite``, it attaches
+    the live producers to the table.
 
     Returns:
         The table, and the fixture's options that ``summarize`` takes (``n_boot``,
@@ -76,15 +78,17 @@ def fixture_table(name):
     options.pop("max_rows", None)
     reps = fixture["representations"]
     item_ids = [str(i) for i in range(reps[0].n_rows)]
+    producers = [ReaderProducer(rep, spec) for rep in reps for spec in specs]
     table = None
     for target in fixture["targets"]:
         task = target.as_task(item_ids)
         split = make_splits(task, folds=folds, seeds=seeds)
-        predictions = [ReaderProducer(rep, spec).produce(task, split)
-                       for rep in reps for spec in specs]
+        predictions = [producer.produce(task, split) for producer in producers]
         part = score(task, split, predictions, measures_for(task.kind))
         table = part if table is None else table.concat(part)
-    return table, options
+    # run_suite attaches the live producers in the same way; with them a non-kNN reader
+    # primary gets the refit null (docs/benchmarking.md, the null kinds).
+    return replace(table, producers={producer.name: producer for producer in producers}), options
 
 
 def run_benchmark_primary():
