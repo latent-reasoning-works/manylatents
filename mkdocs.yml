@@ -38,4 +38,5 @@ nav:
   - Contributing: contributing.md
   - Notes:
       - notes/index.md
+      - .plan: notes/plan.md
       - Next release (draft): notes/unreleased.md

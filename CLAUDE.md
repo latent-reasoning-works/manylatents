@@ -83,12 +83,13 @@ When tagging a release:
    grouped by `.github/release.yml`).
 6. Watch the Publish to PyPI workflow with `gh run watch`.
 
-### Release notes
+### .plan and release notes
 
-Use the `lrw-comms:release-notes` skill (the LRW plugin): it holds the voice, the `*` / `-` block, the
-sources rule and the checks. In short: one `.plan` note per release in `docs/notes/`, first person, signed
-`— césar miguel`; add to `docs/notes/unreleased.md` as PRs merge; this repo is public, so a note never names a
-private downstream consumer.
+Use the `lrw-comms:release-notes` skill (the LRW plugin). In short:
+- `docs/notes/plan.md` is the daily `.plan`: after a build, a merged PR or upkeep, add terse lines under today's
+  date (`*` done, `+` done later, `-` dropped, no mark for open).
+- At a release, the note `docs/notes/<version>.md` is drafted from the `.plan` entries since the last tag, first
+  person, signed `— césar miguel`. This repo is public, so neither names a private downstream consumer.
 
 ## Pre-push checklist
 

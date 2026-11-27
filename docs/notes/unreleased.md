@@ -1,4 +1,4 @@
-# manylatents .plan: next release (draft)
+# A benchmark module, deferred since #132 (next release, draft)
 
 **2026-11-27**
 
@@ -11,14 +11,12 @@ a second model. #315 and #316 were already working around that. So instead of be
 is its own loop. The question is the boring one, on purpose: a set of (input, target) pairs, a set of models, a set of
 measures. How well does each one predict?
 
-`*` is in this release, `-` is not yet.
+What is in it:
 
-```
-* evals: representations x targets x readers x measures. fixed folds, paired bootstrap
-  intervals, a permutation null, one decision per representation and target.
-* reeb graphs: ~0.68 GB peak instead of ~8.5 GB at 5,000 points in three blobs. same graph.
-* leiden without the GPL packages: implementation="sknetwork". the default is unchanged.
-```
+- **evals**: representations × targets × readers × measures, on fixed folds, with paired bootstrap intervals, a
+  permutation null, and one decision per representation and target.
+- **Reeb graphs**: about 0.68 GB at the peak instead of about 8.5 GB, at 5,000 points in three blobs. Same graph.
+- **Leiden without the GPL packages**: `implementation="sknetwork"`. The default is unchanged.
 
 Some decisions, and the one I got wrong first.
 
@@ -54,15 +52,13 @@ might get more. The intervals also hold the fitted readers fixed, so they're a b
 Numbers: 5,000 rows, a 50-d pre, a 3-d post, two targets, 1,000 bootstraps and 99 permutations run in 1.5 s and about
 200 MB on a laptop. 166 tests, checked by breaking the code they cover. No torch on import.
 
-Still very much a work in progress:
+Still very much a work in progress. Not in yet:
 
-```
-- predictions made somewhere else, with no reader fitted. structure benchmarks need it.
-- every measure per stratum, e.g. per bin of similarity to the training set.
-- a hydra config group, so an experiment can run a benchmark after its fit.
-- the engine's Split from #344, to make these folds.
+- predictions made somewhere else, with no reader fitted. Structure benchmarks need it.
+- every measure per stratum, for example per bin of similarity to the training set.
+- a Hydra config group, so an experiment can run a benchmark after its fit.
+- the engine's `Split` from #344, to make these folds.
 - ranking measures, like hits in the top K.
-```
 
 The first two are next. They turn this from a benchmark of representations into a benchmark of anyone's predictions.
 
