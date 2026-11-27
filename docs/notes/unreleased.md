@@ -7,7 +7,7 @@ dedicated evaluation module later." This is later.
 
 The thing I kept running into: `evaluate()` tells you how an embedding sits against its own data. It can't tell you whether
 you can still read a cell type off that embedding, because the metric protocol has no slot for a target, a held-out fold or
-a second model. #315 and #316 were already working around that. So instead of bending the protocol again, `manylatents.evals`
+a second model. #315 and #316 were already working around that. So instead of bending the protocol again, `manylatents.benchmarking`
 is its own loop. The question is the boring one, on purpose: a set of (input, target) pairs, a set of models, a set of
 measures. How well does each one predict?
 
@@ -40,7 +40,7 @@ smallest p you can ever get is 0.1. Nothing passes at 0.05. The module says `not
 
 Batch is the opposite problem. "Not above the null" is a free pass for a small dataset, so a nuisance target has to show
 it's close to chance: the top of the interval within 0.05 of the no-signal level. It's strict. In the quick start of the
-[guide](../evals.md), an embedding whose batch reading is basically chance still fails with 20 donors and passes with 40.
+[guide](../benchmarking.md), an embedding whose batch reading is basically chance still fails with 20 donors and passes with 40.
 I'd rather it fail honestly.
 
 If the target came out of the same data (cluster labels), or the pipeline that made the embedding read it, a good score

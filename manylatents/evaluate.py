@@ -58,7 +58,7 @@ def _benchmark_options(benchmark):
 def _resolve_targets(targets, dataset):
     """Resolve targets against the original dataset before post-fit sampling."""
     import torch
-    from manylatents.evals import Target
+    from manylatents.benchmarking import Target
 
     if isinstance(targets, str):
         if targets != "labels":
@@ -80,7 +80,7 @@ def _resolve_targets(targets, dataset):
 def _run_targets(embeddings, dataset, targets, options, n_original, indices):
     """Align target rows and validate representations before running the benchmark."""
     import torch
-    from manylatents.evals import Representation, run_benchmark
+    from manylatents.benchmarking import Representation, run_benchmark
 
     aligned = []
     for target in targets:
@@ -435,7 +435,7 @@ def evaluate(
             sampler objects for post-fit sampling.
         cache_dir: Optional directory for disk-persisted kNN caches.
         cache: Optional shared cache dict. Created internally if None.
-        targets: A ``manylatents.evals.Target``, a list/tuple of them, or
+        targets: A ``manylatents.benchmarking.Target``, a list/tuple of them, or
             ``"labels"`` from dataset.get_labels(). Adds a benchmark of the
             embedding and available dataset data; never forwarded to metrics.
         benchmark: Optional Mapping of run_benchmark options: readers, folds,

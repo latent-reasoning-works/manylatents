@@ -17,10 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `BenchmarkResult`; without them nothing changes.
 - Release notes: one note per release in `docs/notes/`, in the docs under Notes, and `.github/release.yml`
   to group the notes that GitHub generates.
-- `manylatents.evals` (v0.1): `run_benchmark` scores representations of the same rows against
+- `manylatents.benchmarking` (v0.1): `run_benchmark` scores representations of the same rows against
   targets with baseline, kNN and linear readers on fixed folds (grouped when groups are given),
   with paired bootstrap intervals, a permutation null and one decision per representation and
-  target, on a primary measure named before the run. It imports no torch. See `docs/evals.md`.
+  target, on a primary measure named before the run. It imports no torch. See `docs/benchmarking.md`.
 - Synthetic generators accept opt-in `noise_mode="relative"` to scale ambient noise
   by the clean cloud's root mean squared distance from its centroid. Noise settings
   are recorded in `generation_info`, `noise_scale`, and `noise_std` separately from labels.

@@ -18,7 +18,7 @@ scores = evaluate(embedding, dataset=dataset, targets="labels",
 result = scores["benchmark"]
 ```
 
-See [evaluate() with targets](evals.md#evaluate-with-targets) for accepted targets,
+See [evaluate() with targets](benchmarking.md#evaluate-with-targets) for accepted targets,
 benchmark options, representations, and sampling rules. Without targets or
 benchmark options, evaluation is unchanged.
 
