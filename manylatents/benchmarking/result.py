@@ -183,6 +183,18 @@ def fingerprint(rep: Representation) -> str:
     return hashlib.sha256(f"{shape}|{rep.array.dtype}|{storage}".encode()).hexdigest()
 
 
+def _versions() -> dict:
+    """Return the package and runtime versions recorded by manifests."""
+    return {
+        "manylatents": manylatents.__version__,
+        "python": platform.python_version(),
+        "numpy": np.__version__,
+        "scipy": scipy.__version__,
+        "pandas": pd.__version__,
+        "scikit-learn": sklearn.__version__,
+    }
+
+
 def build_manifest(*, arguments: dict, representations: Sequence[Representation],
                    targets: Sequence[dict], subsample: dict | None) -> dict:
     """Build a manifest with versions and a stable benchmark identifier.
@@ -205,14 +217,7 @@ def build_manifest(*, arguments: dict, representations: Sequence[Representation]
         "benchmark_id": None,
         "module_version": MODULE_VERSION,
         "anonymized": False,
-        "versions": {
-            "manylatents": manylatents.__version__,
-            "python": platform.python_version(),
-            "numpy": np.__version__,
-            "scipy": scipy.__version__,
-            "pandas": pd.__version__,
-            "scikit-learn": sklearn.__version__,
-        },
+        "versions": _versions(),
         "arguments": _plain(arguments),
         "representations": [
             {
