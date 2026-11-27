@@ -1,81 +1,69 @@
-# A benchmark module, deferred since #132
+# manylatents .plan: next release (draft)
 
-*Draft for the next release, 2026-11-27. César Miguel Valdez Córdova.*
+**2026-11-27**
 
-On 2025-10-29 I closed #132 with "could evaluate a dedicated evaluation module later". This release is the later.
-`manylatents.evals` asks the basic benchmark question of representations of the same rows: for a set of (input, target)
-pairs, how well does each of a set of models predict the target from the input, by a set of quantitative measures?
+So, a year ago (2025-10-29, #132) I closed an issue about saving split indices with "may still be finicky; could evaluate a
+dedicated evaluation module later." This is later.
 
-## What changed
+The thing I kept running into: `evaluate()` tells you how an embedding sits against its own data. It can't tell you whether
+you can still read a cell type off that embedding, because the metric protocol has no slot for a target, a held-out fold or
+a second model. #315 and #316 were already working around that. So instead of bending the protocol again, `manylatents.evals`
+is its own loop. The question is the boring one, on purpose: a set of (input, target) pairs, a set of models, a set of
+measures. How well does each one predict?
 
-- **`manylatents.evals`**, new. `run_benchmark` scores representations (a data matrix, a reduced matrix, an embedding, a
-  model's output) against targets, with `baseline`, `knn` and `linear` readers, on fixed folds, with paired bootstrap
-  intervals, a permutation null, and one decision per representation and target. The guide is [Benchmarks](../evals.md).
-- **Reeb graphs fit in far less memory.** At 5,000 points in three separated blobs, the peak of `ReebGraphModule.fit` is about
-  0.68 GB instead of about 8.5 GB. The graph and the membership matrix do not change.
-- **A permissive Leiden.** `LeidenModule(implementation="sknetwork")` imports neither leidenalg nor python-igraph, which are
-  GPL. The default does not change.
-- Smaller items are in the [changelog](https://github.com/latent-reasoning-works/manylatents/blob/main/CHANGELOG.md).
+`*` is in this release, `-` is not yet.
 
-## Why a second entry point
+```
+* evals: representations x targets x readers x measures. fixed folds, paired bootstrap
+  intervals, a permutation null, one decision per representation and target.
+* reeb graphs: ~0.68 GB peak instead of ~8.5 GB at 5,000 points in three blobs. same graph.
+* leiden without the GPL packages: implementation="sknetwork". the default is unchanged.
+```
 
-`evaluate()` scores one output with the registered geometry metrics: how an embedding sits against its own data. It cannot
-say whether a reader can still predict a cell type from the embedding, because the metric protocol has no slot for a target,
-a held-out fold or a second model. #315 and #316 had already worked around that slot. A benchmark needed its own loop.
+Some decisions, and the one I got wrong first.
 
-`evaluate()` does not change. The two answer different questions, and a later release can put geometry metrics into the
-benchmark table as `post` against `pre` cells.
+The measure is computed once, on the pooled out-of-fold predictions, not averaged over folds. When you hold out whole donors,
+a test fold is often missing a class, and then a per-fold mean has no clean chance level.
 
-## The decisions, and why
+Balanced accuracy is the number we decide on, read by kNN. Here's why: if a reader's guesses don't depend on the truth, its
+expected balanced accuracy is 1/K, whatever the reader is. So chance belongs to the measure, not to the model. kNN because it
+reads neighbourhoods, which is what you actually look at in a map. For a time it's Spearman, since a time has whatever scale
+someone gave it.
 
-**The measure is computed once, on the pooled out-of-fold predictions.** A test fold held out by group often lacks a class.
-A mean over folds then mixes folds with different class sets, and its chance level is not 1/K.
+I had the folds stratified on the target at first. That was wrong. The null permutes the target, and folds stratified on the
+real labels aren't stratified for a permuted one, so the null ends up measuring a different thing and the test rejects too
+often. Review caught it. Folds don't look at labels now, and the observed value and every permutation share them.
 
-**The primary categorical measure is balanced accuracy, read by `knn`.** If a reader's guesses do not depend on the truth,
-its expected balanced accuracy is 1/K, whatever the reader. That makes chance a property of the measure, not of the reader.
-`knn` is the primary reader because it reads neighbourhoods, which is what a person looks at in a map. For a continuous
-target the primary measure is Spearman: a time can have any scale, and its chance level is 0.
+When a target is constant within a group, like a condition per donor, you permute donors, not cells. With few donors every
+arrangement is enumerated, and that bites: 6 donors, 3 against 3, gives 20 arrangements, each tied with its swap, so the
+smallest p you can ever get is 0.1. Nothing passes at 0.05. The module says `not_decidable` there instead of
+`not_above_null`, because "we can't tell" and "there's nothing there" are different findings, and a lot of real data is
+3 against 3.
 
-**Folds do not read the labels.** The first design stratified folds on the target. Review showed the flaw: the null
-permutes the target, and folds stratified on the observed labels are not stratified for a permuted one. The null then
-measures a different statistic and the test rejects too often. So every fold assignment is label-free (`KFold`, or whole
-groups with a seeded tie-break), and the observed value and every permutation use the same folds.
+Batch is the opposite problem. "Not above the null" is a free pass for a small dataset, so a nuisance target has to show
+it's close to chance: the top of the interval within 0.05 of the no-signal level. It's strict. In the quick start of the
+[guide](../evals.md), an embedding whose batch reading is basically chance still fails with 20 donors and passes with 40.
+I'd rather it fail honestly.
 
-**The null permutes what is exchangeable.** When a target is constant within each group (a condition per donor), the group
-labels are permuted over the groups, not the rows. When the count of arrangements is small, every arrangement is
-enumerated. That has a hard consequence: with 6 groups in two classes of 3 there are 20 arrangements, each one ties with its
-swap, so the smallest p-value is 2/20 = 0.1. No data can pass a test at 0.05. The module says `not_decidable` instead of
-`not_above_null`, because "we cannot tell" and "there is nothing" are different findings.
+If the target came out of the same data (cluster labels), or the pipeline that made the embedding read it, a good score
+proves little. Those rows only describe.
 
-**A nuisance target must show it is near chance.** For a batch, "not above the null" is the wrong test: a small data set
-passes it for free. The rule is that the upper bound of the interval must be within `margin` (default 0.05) of the
-no-signal level. The guide's quick start shows the cost: an embedding whose batch reading is near chance is still
-`not_below_margin` with 20 donors, and `below_margin` with 40. The rule is strict on purpose.
+And `post_minus_pre` is "what a reader can still get from the embedding", not "what the embedding kept". A different reader
+might get more. The intervals also hold the fitted readers fixed, so they're a bit narrow. Below 10 groups they say so.
 
-**Some rows can only describe.** If a target was computed from the same data (cluster labels), or the pipeline that made
-the embedding read it, a good score is expected and proves little. Those rows are `descriptive`.
+Numbers: 5,000 rows, a 50-d pre, a 3-d post, two targets, 1,000 bootstraps and 99 permutations run in 1.5 s and about
+200 MB on a laptop. 166 tests, checked by breaking the code they cover. No torch on import.
 
-**`post_minus_pre` is what a reader can still get.** It is not "what the embedding kept": a reader of another kind could
-get more. The interval also holds the fitted readers fixed, so it leaves out the variance of training. Below 10 groups the
-interval is flagged `few_groups`.
+Still very much a work in progress:
 
-## Numbers
+```
+- predictions made somewhere else, with no reader fitted. structure benchmarks need it.
+- every measure per stratum, e.g. per bin of similarity to the training set.
+- a hydra config group, so an experiment can run a benchmark after its fit.
+- the engine's Split from #344, to make these folds.
+- ranking measures, like hits in the top K.
+```
 
-- On synthetic data with 5,000 rows, a 50-dimension `pre`, a 3-dimension `post`, a categorical target in 12 groups and a
-  nuisance target, with the default readers, 1,000 bootstrap draws and 99 permutations: 1.5 s in `run_benchmark` and about
-  200 MB of resident memory, on a laptop.
-- `tests/evals`: 166 tests. The tests were checked by breaking the code they cover, one change at a time.
-- `import manylatents.evals` loads numpy, scipy, pandas and scikit-learn, and no torch.
+The first two are next. They turn this from a benchmark of representations into a benchmark of anyone's predictions.
 
-## Not in this release
-
-- Scoring predictions that were made elsewhere, with no reader fitted. A benchmark of structure predictors needs it.
-- Reporting every measure per stratum, for example per bin of similarity to the training set.
-- A Hydra config group, so an experiment can run a benchmark after its fit.
-- The engine's `Split` from #344, which can produce these folds.
-- Ranking measures, such as hits in the top K.
-
-## Next
-
-The first two items above come first: they turn this from a benchmark of representations into a benchmark of any model's
-predictions.
+— César

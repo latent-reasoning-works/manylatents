@@ -1,6 +1,7 @@
 # Notes
 
-One note per release, written by a maintainer, in the first person.
+One note per release, written by a maintainer, in the first person. They follow the old `.plan` files: dated, informal,
+and honest about what was tried, what was wrong and what is not done.
 
 The [changelog](https://github.com/latent-reasoning-works/manylatents/blob/main/CHANGELOG.md) is the record: every change,
 one line each. A note is the reasoning: what changed and why, the measurement behind it, what was tried and dropped, what is
@@ -8,7 +9,7 @@ still missing, and what comes next. Every number in a note names the test, scrip
 
 | Release | Note |
 |---|---|
-| next (draft) | [A benchmark module, deferred since #132](unreleased.md) |
+| next (draft) | [.plan: a benchmark module, deferred since #132](unreleased.md) |
 
 ## How a note is made
 
