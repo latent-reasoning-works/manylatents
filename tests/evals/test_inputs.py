@@ -285,6 +285,12 @@ def test_subsample_rows_largest_remainder():
     idx = subsample_rows(3, 2, strata, seed=0)
     assert idx.tolist() == [1, 2]
 
+    # Exact quotas 4/3, 1/3, 4/3: the three fractional parts are equal, so the one remaining row
+    # goes to "a", the earliest stratum. In float arithmetic 4/3 - 1 < 1/3 and "b" would win.
+    tied = np.array(["a"] * 4 + ["b"] + ["c"] * 4, dtype=object)
+    picked = tied[subsample_rows(9, 3, tied, seed=0)]
+    assert sorted(picked.tolist()) == ["a", "a", "c"]
+
 
 def test_subsample_rows_missing_is_its_own_stratum():
     strata = np.array(["a"] * 60 + [None] * 40, dtype=object)
@@ -318,7 +324,7 @@ def test_hash_helpers():
     assert sha12("x") == hashlib.sha256(b"x").hexdigest()[:12]
     assert len(sha12("celltype")) == 12
 
-    expected = int(hashlib.sha256("abc".encode("utf-8")).hexdigest()[:8], 16)
+    expected = int(hashlib.sha256(b"abc").hexdigest()[:8], 16)
     assert stable_int("abc") == expected
     assert stable_int("abc") == stable_int("abc")
     assert type(stable_int("abc")) is int
