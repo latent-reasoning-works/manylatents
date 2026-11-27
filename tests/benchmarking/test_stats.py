@@ -7,11 +7,12 @@ paired with the golden rows by ``cell_id`` and their comparisons by ``pair_id``,
 order of the rows of ``summarize`` is not the order of ``run_benchmark`` (G6a reorders).
 """
 import dataclasses
+import json
 
 import numpy as np
 import pytest
 
-from manylatents.benchmarking.inputs import Representation, Target
+from manylatents.benchmarking.inputs import Representation, Target, sha12
 from manylatents.benchmarking.producers import GivenPredictions, ReaderProducer
 from manylatents.benchmarking.scores import ScoreTable, score
 from manylatents.benchmarking.splits import external_split, make_splits
@@ -227,6 +228,9 @@ def test_summary_manifest():
     for entry in manifest["tasks"]:
         assert set(entry) == MANIFEST_TARGET_KEYS | {"split_kind", "training_cutoff"}
     assert all(row["benchmark_id"] == manifest["benchmark_id"] for row in result.rows)
+    defining = ("module_version", "arguments", "tasks", "producers", "protocol_id")
+    assert manifest["benchmark_id"] == sha12(json.dumps({key: manifest[key] for key in defining},
+                                                        sort_keys=True))
     other_boot = summarize(table, primary=Primary("balanced_accuracy", reader="knn"),
                            n_boot=30, n_permutations=9)
     assert other_boot.manifest["benchmark_id"] != manifest["benchmark_id"]

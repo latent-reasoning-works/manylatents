@@ -14,13 +14,14 @@ from numbers import Real
 
 import numpy as np
 
-from manylatents.benchmarking.inputs import as_int, rng_for
+from manylatents.benchmarking.inputs import as_int, rng_for, sha12
 from manylatents.benchmarking.measures import is_primary, measures_for
 from manylatents.benchmarking.null import (
     compute_min_attainable_p,
     decide,
     null_summary,
     p_value,
+    plan_permutations,
 )
 from manylatents.benchmarking.readers import knn_predict, reader_params
 from manylatents.benchmarking.resample import (
@@ -33,11 +34,19 @@ from manylatents.benchmarking.resample import (
 )
 from manylatents.benchmarking.result import (
     COMPARISON_FIELDS,
+    COMPARISON_SCHEMA,
+    MANIFEST_SCHEMA,
     MODULE_VERSION,
     ROW_FIELDS,
+    ROW_SCHEMA,
+    BenchmarkResult,
+    _plain,
+    _versions,
     cell_id,
     pair_id,
 )
+from manylatents.benchmarking.scores import SCORE_SCHEMA
+from manylatents.benchmarking.splits import FOLD_KINDS
 from manylatents.utils.exceptions import MeasurementUnavailable
 
 
@@ -571,14 +580,256 @@ def _value_rows(table, *, primary, n_boot, alpha, margin) -> list[tuple[dict, np
     return pairs
 
 
-def summarize(table, **kwargs):
-    """Rows, comparisons and manifest of a score table (G5b2)."""
-    _todo("summarize", "G5b2")
+def _null_kind(table, pred) -> str:
+    """Return the null kind supported by metadata or a live producer."""
+    producer = table.producers.get(pred.model)
+    if ((pred.meta.get("refit") and pred.meta.get("reader") == "knn")
+            or (producer is not None and producer.refit)):
+        return "refit"
+    return "fixed_predictions"
 
 
-def build_summary_manifest(*args, **kwargs):
-    """The manifest of ``summarize`` (G5b2)."""
-    _todo("build_summary_manifest", "G5b2")
+def _summary_null_fields(table, pred, row, design, plan, plan_error, n_permutations):
+    """Compute the primary null from live refits or saved kNN neighbors."""
+    fields = dict.fromkeys((
+        "null_mean", "null_sd", "null_quantile", "null_unit", "n_permutations", "exact",
+        "p_value", "min_attainable_p", "null_note",
+    ))
+    if not row["primary"]:
+        return fields
+    if n_permutations == 0:
+        fields["null_note"] = "null_off"
+    elif plan_error is not None:
+        fields["null_note"] = f"null unavailable: {plan_error}"
+    elif row["status"] == "ok" and plan is not None:
+        if row["null_kind"] == "fixed_predictions":
+            raise NotImplementedError("the fixed_predictions null comes in G5c3")
+        measure = table.measures[row["measure"]]
+        producer = table.producers.get(pred.model)
+        try:
+            null = np.empty(plan.n_permutations, dtype=np.float64)
+            for j in range(plan.n_permutations):
+                y = plan.values[j]
+                values = (producer.refit_values(pred, y) if producer is not None else [
+                    knn_predict(sp.fold_result.neighbors, y, design.kind, design.n_classes)
+                    for sp in pred.per_seed
+                ])
+                null[j] = np.mean([measure.fn(y, value) for value in values])
+        except MeasurementUnavailable as exc:
+            fields["null_note"] = f"null unavailable: {exc}"
+        else:
+            fields.update(null_summary(null))
+            fields.update(
+                null_unit=plan.unit, n_permutations=plan.n_permutations, exact=plan.exact,
+                p_value=p_value(row["value"], null),
+                min_attainable_p=compute_min_attainable_p(row["value"], null, exact=plan.exact),
+                null_note=plan.note,
+            )
+    return fields
+
+
+def _summary_comparisons(table, rows, stats_by_cell, requested, n_boot):
+    """Build legacy comparisons in first-appearance order, skipping absent cells."""
+    readers, representations = {}, {}
+    for pred in table.predictions.values():
+        reader = pred.meta.get("reader")
+        if reader is not None:
+            readers.setdefault(reader, None)
+        fields = pred.meta["row_fields"]
+        representations.setdefault(fields["representation"], fields["stage"])
+    by_cell = {row["cell_id"]: row for row in rows}
+    comparisons = []
+
+    def append(name, rep_a, rep_b, task, reader_a, reader_b, measure):
+        """Append a comparison only when both cells exist."""
+        a = by_cell.get(cell_id(rep_a, task.name, reader_a, measure.name))
+        b = by_cell.get(cell_id(rep_b, task.name, reader_b, measure.name))
+        if a is not None and b is not None:
+            comparisons.append(_comparison(name, a, b, stats_by_cell, n_boot))
+
+    if "post_minus_pre" in requested:
+        for task in table.tasks.values():
+            for reader in readers:
+                for measure in table.measures.values():
+                    if task.kind not in measure.kinds:
+                        continue
+                    for a, stage_a in representations.items():
+                        if stage_a != "post":
+                            continue
+                        for b, stage_b in representations.items():
+                            if stage_b == "pre":
+                                append("post_minus_pre", a, b, task, reader, reader, measure)
+    if "reader_minus_baseline" in requested and "baseline" in readers:
+        for rep in representations:
+            if rep is None:
+                continue
+            for task in table.tasks.values():
+                for reader in readers:
+                    if reader == "baseline":
+                        continue
+                    for measure in table.measures.values():
+                        if task.kind in measure.kinds:
+                            append("reader_minus_baseline", rep, rep, task,
+                                   reader, "baseline", measure)
+    # G5d adds model_minus_baseline and model_minus_model comparisons.
+    return comparisons
+
+
+def summarize(table, *, primary, n_boot=1000, n_permutations=99, alpha=0.05, margin=0.05,
+              by_stratum=True, comparisons=("post_minus_pre", "model_minus_baseline",
+                                            "model_minus_model"), baseline=None) -> BenchmarkResult:
+    """Summarize a score table with shared resampling and refit nulls.
+
+    Args:
+        table: Score table containing predictions and split designs.
+        primary: Primary measure and reader or producer selection.
+        n_boot: Bootstrap count, zero to disable or at least ten.
+        n_permutations: Nonnegative permutation count, zero to disable.
+        alpha: Significance threshold strictly between zero and one.
+        margin: Nonnegative nuisance margin.
+        by_stratum: Whether to request summaries for task strata.
+        comparisons: Requested comparison names in any order.
+        baseline: Optional baseline model name.
+
+    Returns:
+        Rows, comparisons, manifest, and the source score table.
+
+    Raises:
+        TypeError: Primary or comparison arguments have invalid types.
+        ValueError: Statistics, split, protocol, measure, or baseline is invalid.
+        NotImplementedError: Requested statistics belong to a later implementation group.
+    """
+    n_boot, n_permutations, alpha, margin = check_statistics_arguments(
+        n_boot, n_permutations, alpha, margin,
+    )
+    if not isinstance(primary, Primary):
+        raise TypeError("primary must be a Primary")
+    if isinstance(comparisons, str):
+        raise TypeError("comparisons must be a collection of names, not a string")
+    comparisons = list(comparisons)
+    allowed = ("post_minus_pre", "reader_minus_baseline",
+               "model_minus_baseline", "model_minus_model")
+    if any(name not in allowed for name in comparisons):
+        raise ValueError(f"comparisons must be among {', '.join(allowed)}")
+    for task in table.tasks.values():
+        for (task_name, _), pred in table.predictions.items():
+            if task_name == task.name and pred.split_id != table.splits[task.name].split_id:
+                raise ValueError(
+                    f"predictions of {pred.model} were made on another split: split_id differs"
+                )
+    protocol = table.protocol_id
+    if isinstance(protocol, (set, frozenset, list, tuple)):
+        distinct = set(protocol)
+        if len(distinct) > 1:
+            raise ValueError("score tables of different protocols: protocol_id differs")
+        protocol = next(iter(distinct), None)
+    if not isinstance(protocol, str):
+        raise TypeError("protocol_id must be a string")
+    for task in table.tasks.values():
+        name = primary.measure_for(task.kind)
+        measure = table.measures.get(name)
+        if (measure is not None and task.kind in measure.kinds
+                and not measure.higher_is_better):
+            raise ValueError(
+                f"primary measure {name} is lower-is-better; v0.1 decides only on "
+                "higher-is-better measures (use a success rule)"
+            )
+    if baseline is not None and baseline not in {p.model for p in table.predictions.values()}:
+        raise ValueError(f"baseline {baseline!r} is not a model in the score table")
+    if by_stratum and any(task.strata is not None for task in table.tasks.values()):
+        raise NotImplementedError("strata come in G5c2")
+    pairs = _value_rows(table, primary=primary, n_boot=n_boot, alpha=alpha, margin=margin)
+    plans, plan_errors = {}, {}
+    for task in table.tasks.values():
+        split = table.splits[task.name]
+        design = split.design
+        plan = plan_error = None
+        if n_permutations > 0 and design.unavailable is None:
+            if split.kind not in FOLD_KINDS:
+                raise NotImplementedError(
+                    "the permutation plans of holdout and external splits come in G5c1"
+                )
+            try:
+                plan = plan_permutations(
+                    design.y, design.groups, n_permutations, rng_for(split.seeds[0], task.name, 1),
+                )
+            except MeasurementUnavailable as exc:
+                plan_error = str(exc)
+        plans[task.name], plan_errors[task.name] = plan, plan_error
+    rows = []
+    for row, _ in pairs:
+        task = table.tasks[row["target"]]
+        design = table.splits[task.name].design
+        pred = table.predictions[task.name, row["producer"]]
+        row["null_kind"] = _null_kind(table, pred) if row["primary"] else None
+        row.update(_summary_null_fields(
+            table, pred, row, design, plans[task.name], plan_errors[task.name], n_permutations,
+        ))
+        row["decision"] = decide(
+            primary=row["primary"], role=task.role,
+            descriptive=bool(row["target_seen_by_pipeline"]) or task.source == "derived",
+            status=row["status"], p_value=row["p_value"],
+            min_attainable_p=row["min_attainable_p"], ci_high=row["ci_high"],
+            null_mean=row["null_mean"], chance=row["chance"],
+            n_rows_unreachable=design.n_rows_unreachable,
+            few_groups=interval_note(design.n_groups) is not None,
+            few_resamples=resample_note(n_boot) is not None, alpha=alpha, margin=margin,
+        )
+        rows.append({key: val.item() if isinstance(val, np.generic) else val
+                     for key, val in row.items()})
+    stats_by_cell = {row["cell_id"]: stats for row, stats in pairs}
+    compared = _summary_comparisons(table, rows, stats_by_cell, comparisons, n_boot)
+    arguments = {
+        "primary": {"measure": primary.measure, "reader": primary.reader,
+                    "producers": primary.producers},
+        "n_boot": n_boot, "n_permutations": n_permutations, "alpha": alpha, "margin": margin,
+        "by_stratum": by_stratum, "comparisons": comparisons, "baseline": baseline,
+    }
+    manifest = build_summary_manifest(table, arguments=arguments, plans=plans, protocol=protocol)
+    for row in rows:
+        row["benchmark_id"] = manifest["benchmark_id"]
+    for comparison in compared:
+        comparison["benchmark_id"] = manifest["benchmark_id"]
+    return BenchmarkResult(rows, compared, manifest, scores=table)
+
+
+def build_summary_manifest(table, *, arguments, plans, protocol) -> dict:
+    """Build a JSON-plain manifest and hash its defining fields.
+
+    Args:
+        table: Source score table.
+        arguments: Normalized summarize options.
+        plans: Shared permutation plans keyed by task name.
+        protocol: Validated single protocol identifier.
+
+    Returns:
+        Manifest with task and producer descriptions and a benchmark identifier.
+    """
+    producers = {}
+    for pred in table.predictions.values():
+        producers.setdefault(pred.model, {
+            "name": pred.model, "stage": pred.meta["stage"],
+            "fingerprint": pred.meta["fingerprint"], "meta": pred.meta,
+        })
+    tasks = []
+    for task in table.tasks.values():
+        split = table.splits[task.name]
+        tasks.append({
+            **_manifest_target(task, split.design, plans[task.name]),
+            "split_kind": split.kind, "training_cutoff": split.training_cutoff,
+        })
+    manifest = _plain({
+        "schemas": {"row": ROW_SCHEMA, "comparison": COMPARISON_SCHEMA,
+                    "manifest": MANIFEST_SCHEMA, "score": SCORE_SCHEMA},
+        "benchmark_id": None, "module_version": MODULE_VERSION, "anonymized": False,
+        "versions": _versions(), "arguments": arguments, "tasks": tasks,
+        "producers": list(producers.values()), "protocol_id": protocol,
+    })
+    keys = ("module_version", "arguments", "tasks", "producers", "protocol_id")
+    manifest["benchmark_id"] = sha12(json.dumps(
+        {key: manifest[key] for key in keys}, sort_keys=True,
+    ))
+    return manifest
 
 
 def merge_scores(tables):

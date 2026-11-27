@@ -16,7 +16,7 @@ import platform
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
@@ -25,6 +25,9 @@ import sklearn
 
 import manylatents
 from manylatents.benchmarking.inputs import Representation, sha12
+
+if TYPE_CHECKING:
+    from manylatents.benchmarking.scores import ScoreTable
 
 MODULE_VERSION = "0.1.0"
 ROW_SCHEMA = "manylatents.benchmarking/row@1"
@@ -314,11 +317,13 @@ class BenchmarkResult:
         rows: Evaluation result rows.
         comparisons: Comparisons between evaluation cells.
         manifest: Benchmark definition and execution descriptions.
+        scores: Optional source score table, written to the scores subdirectory.
     """
 
     rows: list[dict]
     comparisons: list[dict]
     manifest: dict
+    scores: ScoreTable | None = None
 
     def write(self, folder: str | os.PathLike, anonymize: bool = False) -> dict[str, Path]:
         """Write results.csv, comparisons.csv, and manifest.json, replacing existing files.
@@ -328,7 +333,7 @@ class BenchmarkResult:
             anonymize: Whether to write anonymized copies of the results.
 
         Returns:
-            Paths keyed by results, comparisons, and manifest.
+            Paths keyed by results, comparisons, manifest, and optionally scores.
         """
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
@@ -353,4 +358,7 @@ class BenchmarkResult:
         with open(paths["manifest"], "w", encoding="utf-8") as handle:
             # allow_nan=False: a NaN or an infinity raises instead of writing a non-JSON token.
             handle.write(json.dumps(manifest, indent=2, sort_keys=True, allow_nan=False) + "\n")
+        if self.scores is not None:
+            self.scores.write(folder / "scores")
+            paths["scores"] = folder / "scores"
         return paths
