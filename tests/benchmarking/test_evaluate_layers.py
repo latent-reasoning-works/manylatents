@@ -130,3 +130,18 @@ def test_single_array_call_is_unchanged():
 
     assert plain(_rows(out)) == plain(direct.rows)
     assert out["benchmark"].comparisons == direct.comparisons
+
+
+def test_layer_named_data_is_refused_when_the_dataset_gives_the_pre():
+    data, emb, labels = _blobs()
+    with pytest.raises(ValueError, match="'data' is reserved"):
+        evaluate({"data": emb, "b": data[:, 2:4]}, dataset=Labelled(data, labels),
+                 targets="labels", benchmark=FAST)
+
+
+def test_layer_named_data_is_allowed_without_the_automatic_pre():
+    data, emb, labels = _blobs()
+    out = evaluate({"data": emb, "b": data[:, 2:4]}, dataset=Labelled(data, labels),
+                   targets="labels", benchmark={**FAST, "pre": False})
+    assert {row["representation"] for row in _rows(out)} == {"data", "b"}
+

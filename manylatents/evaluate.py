@@ -182,6 +182,11 @@ def _run_targets(embeddings, dataset, targets, options, evaluate_options, n_orig
             isinstance(data, np.ndarray) and data.ndim == 2 and data.dtype.kind in "biuf"
         )
         pre_arrays = {"data": data} if numeric_matrix or issparse(data) else {}
+        if pre_arrays and "data" in layers:
+            raise ValueError(
+                "the layer name 'data' is reserved for the dataset's pre representation; "
+                "rename the layer, or pass benchmark pre=False or a pre Mapping"
+            )
     elif pre_option is False:
         pre_arrays = {}
     elif isinstance(pre_option, Mapping):

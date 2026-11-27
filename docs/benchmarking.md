@@ -839,6 +839,7 @@ Unknown specification keys are refused. A specification must be inside a list or
 `pre=None` uses numeric dataset data, `pre=False` omits it, and a mapping supplies named pre arrays instead.
 `fit_scope` sets every post representation's fit scope. `training_cutoff` goes in their metadata.
 A non-empty mapping as `embeddings` requires targets and `metrics=None`.
+When `pre=None` takes the dataset data, the layer name `"data"` is reserved and raises `ValueError`.
 A mapping refuses `metrics=[]` and any non-None `sampling`, including an empty mapping.
 With two or more layers, `evaluate()` adds `model_minus_model` to the two reader comparison kinds.
 `comparisons` is not an accepted `benchmark` mapping key.
