@@ -1,11 +1,39 @@
-# `manylatents.evals` v0.1, revised: producers, scorers and statistics (design)
+# `manylatents.benchmarking` v0.1: producers, scorers and statistics (design)
 
-Status: draft, 2026-11-27. It replaces the architecture of `2026-11-26-evals-module-design.md` before anything is
-released. Every statistical rule of that design and of the code on `feat/evals-v0.1` stays: label-free folds, pooled
+Status: draft, 2026-11-27, decided with César. It replaces the architecture of `2026-11-26-evals-module-design.md`
+before anything is released. The package `manylatents.evals` of that design is renamed `manylatents.benchmarking`. Every statistical rule of that design and of the code on `feat/evals-v0.1` stays: label-free folds, pooled
 measures, chance levels, the permutation null and its units, exact enumeration, paired bootstrap intervals, the decision
 table, descriptive rows, the row and manifest fields. What changes is where those rules sit.
 
-## 1. Why the revision
+## 1. Three acts, and where each lives
+
+| Act | What is judged | Output | Home |
+|---|---|---|---|
+| **Measure** | an artifact: an embedding, a set of predictions | a number, no verdict | `manylatents.metrics`: the geometric registry (unchanged) and `manylatents.metrics.prediction`, the measures that compare predictions with a truth |
+| **Perform** | a model or method doing a task on held-out items | a score per model, with an interval, a null and the decision on a primary named in advance | `manylatents.benchmarking` |
+| **Judge** | a claim about a system: a registered question with a bar, its records over time | pass, fail, cannot tell | outside manylatents: the downstream that asks the question |
+
+`evaluate()` is the front door. Without targets it measures, as on `main`. With targets it also runs a benchmark.
+
+### A seam, not a host
+
+manylatents ships the machinery to benchmark, not benchmarks: no datasets, no curated task lists, no leaderboard.
+Existing benchmarks (for example Runs N' Poses, Škrinjar et al. 2025) plug in through a `BenchmarkSource`:
+
+```python
+class BenchmarkSource(Protocol):
+    name: str
+    def load(self, path) -> LoadedBenchmark: ...   # tasks, splits, given predictions, external scores
+```
+
+- manylatents provides the protocol and one reference format, `TableSource`: one table with the columns
+  `task, item_id, truth, model, prediction, group, stratum` (truth and prediction may be paths for `object` tasks), and
+  an optional second table of per-item external scores (`task, item_id, model, measure, value, status`).
+- An adapter for a specific benchmark lives with whoever uses it, converts that benchmark's released files to this
+  shape, and is not part of manylatents. manylatents never redistributes a benchmark's data.
+- A contributor who wants to add a hosted benchmark adds an adapter downstream, not data here.
+
+## 2. Why the revision
 
 `evaluate()` was built for small evaluations: one output, compared with the data it came from, usually one vector against
 another. The code on the branch (`run_benchmark`) goes further: it fits readers on folds and scores their predictions
@@ -24,7 +52,7 @@ on the split.
 So v0.1 ships as three layers with one table between them. `run_benchmark` stays, as one composition of the layers, with
 the same arguments and the same rows.
 
-## 2. Terms
+## 3. Terms
 
 | Term | Meaning |
 |---|---|
@@ -39,7 +67,7 @@ the same arguments and the same rows.
 | stratum | A label on each item that the statistics report separately, such as a bin of similarity to the training set. |
 | suite | A list of tasks × producers × measures, fixed and hashed before it runs. |
 
-## 3. The layers
+## 4. The layers
 
 ```
 tasks + splits ──► producers ──► predictions ──► scorers ──► score table ──► statistics ──► rows, comparisons, manifest
@@ -48,7 +76,7 @@ tasks + splits ──► producers ──► predictions ──► scorers ─�
                      engine, tools)                tools)
 ```
 
-### 3.1 Tasks and splits
+### 4.1 Tasks and splits
 
 - `Task(name, item_ids, truth, kind, role="signal", source="provided", groups=None, strata=None)`. `truth` is an array
   (one value per item) or a mapping from item id to an object. Kinds: `categorical`, `continuous`, `object` (the truth is
@@ -61,7 +89,7 @@ tasks + splits ──► producers ──► predictions ──► scorers ─�
 - The engine's `Split` from #344 (train and test arrays for metrics) is made from a `SplitPlan`, not the other way round.
   One definition of a split serves training and scoring.
 
-### 3.2 Producers
+### 4.2 Producers
 
 ```python
 class Producer(Protocol):
@@ -78,7 +106,7 @@ class Producer(Protocol):
 - Later producers, behind the same protocol: an engine producer (`api.run` in split mode, train on the train items,
   predict the test items) and a tool producer (a tool that the engine runs, such as a co-folding model).
 
-### 3.3 Scorers and measures
+### 4.3 Scorers and measures
 
 ```python
 @dataclass(frozen=True)
@@ -99,7 +127,7 @@ class Measure:
   into the score table with its status. The tool itself is not part of manylatents.
 - A value that cannot be measured is a status with a reason, never a number (#308, #345).
 
-### 3.4 The score table (`manylatents.evals/score@1`)
+### 4.4 The score table (`manylatents.benchmarking/score@1`)
 
 | Field | Meaning |
 |---|---|
@@ -113,7 +141,7 @@ class Measure:
   `Predictions` and the task, so the statistics can recompute a set measure on any resample.
 - Written as CSV in v0.1 (no new dependency). Parquet is later, behind an optional extra.
 
-### 3.5 Statistics
+### 4.5 Statistics
 
 `summarize(table, *, primary, n_boot, n_permutations, alpha, margin, by_stratum=True)` returns the rows, the comparisons
 and the manifest, with every rule of the branch:
@@ -132,13 +160,13 @@ and the manifest, with every rule of the branch:
 - Decisions: unchanged, on the primary (model, measure) named before the run. For a given-predictions suite, the suite
   names its primary measure.
 
-### 3.6 Suites
+### 4.6 Suites
 
 `Suite(tasks, producers, measures, primary, options)` is plain data. `suite.digest()` hashes it, and the manifest records
 the digest, so a result names the suite it ran. `run_suite(suite)` makes the splits, calls the producers, scores, and
 summarizes. A Hydra config group comes later.
 
-## 4. The compositions
+## 5. The compositions
 
 | Call | What it composes |
 |---|---|
@@ -149,7 +177,7 @@ summarizes. A Hydra config group comes later.
 `run_benchmark` must give the same rows as the code on the branch today. A regression test freezes the current rows of
 the guide's quick start and of three test fixtures, and compares them field by field.
 
-### 4.1 Wiring into `main.py` and `api.run`
+### 5.1 Wiring into `main.py` and `api.run`
 
 The split between `main.py` (builds everything from the Hydra config) and `api.run` (resolves the same things from Python
 arguments), both handing off to `run_experiment`, does not change. Evals join it like metrics do:
@@ -174,7 +202,7 @@ benchmark: {folds: 5, n_permutations: 99}
 job writes its rows, and `summarize` reads them all after the sweep. `summarize` refuses rows whose `split_id` or suite
 digest differ.
 
-### 4.2 Trained and pretrained models
+### 5.2 Trained and pretrained models
 
 | Case | `post` | `pre` | `fit_scope` |
 |---|---|---|---|
@@ -191,7 +219,7 @@ digest differ.
 - Several layers: `evaluate()` accepts a mapping of layer name to array as `embeddings` when targets are passed; each
   becomes a `post` representation, so layers are compared with paired differences.
 
-### 4.3 Sources of representations, and loaded probes
+### 5.3 Sources of representations, and loaded probes
 
 Every component that makes activations is a source of representations; a probe is a reader.
 
@@ -213,14 +241,14 @@ Every component that makes activations is a source of representations; a probe i
   after it checks the dimension. It covers transfer, for example a probe trained on one model's layer 12 and tested on
   another model or on new data. Its null is `fixed_predictions`.
 
-## 5. Where the current code goes
+## 6. Where the current code goes
 
-| Branch module | v0.1 revised |
+| Branch module (`manylatents/evals/`) | `manylatents/benchmarking/` |
 |---|---|
 | `inputs.py` | `tasks.py` (Task, the checks) and `inputs.py` (Representation, kept) |
 | `folds.py` | `splits.py` (SplitPlan, `holdout` and `external` added) |
 | `readers.py` | `producers.py` (Producer protocol, ReaderProducer, GivenPredictions) |
-| `measures.py` | `measures.py` (Measure gains `level` and `aggregate`) |
+| `measures.py` | `manylatents/metrics/prediction.py` (Measure gains `level` and `aggregate`) |
 | `resample.py`, `null.py` | `stats.py` (summarize; strata; `null_kind`) |
 | `run.py` | `run.py` (run_benchmark and run_suite as compositions) |
 | `result.py` | `result.py` (score table schema added) |
@@ -228,7 +256,7 @@ Every component that makes activations is a source of representations; a probe i
 The public names `Representation`, `Target`, `run_benchmark` and `BenchmarkResult` stay. `Target` becomes a thin
 constructor of a row-aligned `Task`.
 
-## 6. Tests
+## 7. Tests
 
 - The regression test of section 4: `run_benchmark` rows unchanged.
 - A given-predictions suite on synthetic items: a model that predicts the truth beats one that predicts noise; the
@@ -245,27 +273,28 @@ constructor of a row-aligned `Task`.
 - Wiring: `api.run(evals=...)` and `main.py` with `evals=default` give the same benchmark rows as a direct call; two
   multirun jobs' score tables merge, and tables with different `split_id` or suite digest are refused.
 - Every rule test of the branch keeps passing.
+- `TableSource` loads a synthetic benchmark (an `object` task, two given-prediction models, strata, external scores with
+  one missing item) and `summarize` gives per-stratum rows and `model_minus_model`.
+- No file under `manylatents/` imports `manylatents.evals`, and the package does not exist.
 
-## 7. Not in v0.1
+## 8. Not in v0.1
 
 - The engine producer and the tool producer (the protocol is in; the implementations wait for #344 and the engine's tool
   seam).
 - A structure scorer. The interface reads its per-item table; running the tool is the engine's job.
 - Parquet, a Hydra config group, ranking measures.
 
-## 8. Calls taken by default (César can overrule)
+## 9. Calls taken by default (César can overrule)
 
 1. The `fixed_predictions` null is reported for given predictions and loaded probes, named as such in `null_kind`.
 2. The name is "producer".
 3. With strata, the bootstrap resamples the whole task, and each stratum is computed on its resampled items.
 
-## 9. Open question: the names of the two top levels
+## 10. Names (César, 2026-11-27)
 
-`evaluate()` and `evals` are near-homonyms, and `evals/measures.py` duplicates what the metric registry is for. Proposed,
-since nothing is released:
-
-- `manylatents.metrics` holds every measure, geometric and supervised: the four array measures and the item measures
-  move into the registry, with a level and a target in their signature.
-- The protocol package (tasks, splits, producers, score table, statistics, suites) is named for what it does:
-  `manylatents.benchmarks` rather than `manylatents.evals`.
-- `evaluate()` keeps its name as the one front door: metrics only without targets, the benchmark with them.
+- `manylatents.metrics`: every measure. The four array measures and the item measures of this design move from
+  `evals/measures.py` to `manylatents/metrics/prediction.py`, a registry beside the geometric one. They share the package,
+  not the protocol: a prediction measure is `(predictions, truths) -> float` or `(prediction, truth) -> float`.
+- `manylatents.benchmarking`: the machinery of this design. No package is called `evals`.
+- `evaluate()` keeps its name.
+- Schema names change with the package: `manylatents.benchmarking/row@1`, `comparison@1`, `score@1`.
