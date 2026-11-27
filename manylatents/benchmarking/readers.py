@@ -52,6 +52,15 @@ def _validate_fold(fold: np.ndarray) -> np.ndarray:
     return fold
 
 
+def _knn_sparse_guard(X) -> None:
+    """Refuse knn on a wide sparse matrix."""
+    if issparse(X) and X.shape[1] > KNN_SPARSE_MAX_FEATURES:
+        raise MeasurementUnavailable(
+            "knn on a sparse representation with more than 1,000 features; "
+            "use a reduced representation"
+        )
+
+
 def _knn_guards(X, fold: np.ndarray) -> None:
     """Refuse knn on a wide sparse matrix or on training folds that are too small.
 
@@ -59,11 +68,7 @@ def _knn_guards(X, fold: np.ndarray) -> None:
         MeasurementUnavailable: X is sparse with more than ``KNN_SPARSE_MAX_FEATURES`` columns,
             or ``knn_size(fold) < 1``.
     """
-    if issparse(X) and X.shape[1] > KNN_SPARSE_MAX_FEATURES:
-        raise MeasurementUnavailable(
-            "knn on a sparse representation with more than 1,000 features; "
-            "use a reduced representation"
-        )
+    _knn_sparse_guard(X)
     if knn_size(fold) < 1:
         raise MeasurementUnavailable("too few training rows for knn")
 
@@ -391,21 +396,154 @@ def factory_name(factory: ReaderFactory) -> str:
     return f"{module}.{qualname}"
 
 
-# Stubs of G3a (the benchmarking plan): the holdout fit.
+def _validate_holdout(X, train, test) -> tuple[np.ndarray, np.ndarray]:
+    """Validate disjoint, non-empty vectors of unique row positions."""
+    train, test = np.asarray(train), np.asarray(test)
+    for rows in (train, test):
+        if rows.ndim != 1 or rows.dtype.kind not in "iu" or rows.size == 0:
+            raise ValueError("train and test must be non-empty 1-D integer vectors")
+        if np.any(rows < 0) or np.any(rows >= X.shape[0]):
+            raise ValueError("train and test positions must be within X")
+        if np.unique(rows).size != rows.size:
+            raise ValueError("train and test must not contain duplicate positions")
+    if np.intersect1d(train, test).size:
+        raise ValueError("train and test must be disjoint")
+    return train, test
 
 
 def holdout_neighbors(X, train, test) -> FoldNeighbors:
-    """The train neighbours of each test row of a holdout (G3a)."""
-    raise NotImplementedError("holdout_neighbors comes in G3a")
+    """Find train neighbours for each test row using only train rows for fitting.
+
+    Args:
+        X: A dense array or a CSR sparse matrix.
+        train: Non-empty, unique integer positions of train rows in X.
+        test: Non-empty, unique integer positions of test rows, disjoint from train.
+
+    Returns:
+        One fold with test rows and their train neighbours in the row space of X.
+
+    Raises:
+        ValueError: Train or test positions are malformed, overlapping, or out of bounds.
+        MeasurementUnavailable: X is too wide and sparse, or too few train rows exist.
+    """
+    _knn_sparse_guard(X)
+    train, test = _validate_holdout(X, train, test)
+    k = min(KNN_NEIGHBORS, len(train) - 1)
+    if k < 1:
+        raise MeasurementUnavailable("too few training rows for knn")
+    scaler = StandardScaler(with_mean=not issparse(X))
+    scaled_train = scaler.fit_transform(X[train])
+    nn = NearestNeighbors(n_neighbors=k).fit(scaled_train)
+    ind = nn.kneighbors(scaler.transform(X[test]), return_distance=False)
+    return FoldNeighbors((test.astype(np.int64),), (train[ind].astype(np.int64),), k)
 
 
 def holdout_knn_predict(neighbors: FoldNeighbors, y: np.ndarray, kind: str,
                         n_classes: int | None = None) -> np.ndarray:
-    """Vote or average the fixed neighbours of a holdout (G3a)."""
-    raise NotImplementedError("holdout_knn_predict comes in G3a")
+    """Vote or average fixed neighbours in concatenated test-row order.
+
+    Args:
+        neighbors: Test rows and their train neighbours, indexed in the row space of X.
+        y: One label per kept row of X, including train and test rows.
+        kind: ``"categorical"`` or ``"continuous"``.
+        n_classes: The number of categorical codes; defaults to ``y.max() + 1``.
+
+    Returns:
+        One prediction per test row, int64 for categorical or float64 for continuous.
+        Tied votes select the smallest code.
+
+    Raises:
+        ValueError: An unknown kind, insufficient labels, or invalid categorical codes.
+    """
+    _validate_kind(kind)
+    y = np.asarray(y)
+    max_row = max(
+        (int(rows.max()) for rows in neighbors.neighbor_rows + neighbors.test_rows if rows.size),
+        default=-1,
+    )
+    if y.ndim != 1 or len(y) <= max_row:
+        raise ValueError("y must have one entry per kept row")
+    if kind == "categorical":
+        if y.dtype.kind not in "iu" or np.any(y < 0):
+            raise ValueError("categorical codes must be nonnegative integers")
+        if n_classes is None:
+            if not y.size:
+                raise ValueError("cannot infer classes from empty labels")
+            n_classes = int(y.max()) + 1
+        if not isinstance(n_classes, (int, np.integer)) or n_classes < 1:
+            raise ValueError("n_classes must be a positive integer")
+        if np.any(y >= n_classes):
+            raise ValueError("categorical codes must be smaller than n_classes")
+    n = sum(len(rows) for rows in neighbors.test_rows)
+    out = np.empty(n, dtype=np.int64 if kind == "categorical" else np.float64)
+    offset = 0
+    for rows, nb in zip(neighbors.test_rows, neighbors.neighbor_rows, strict=True):
+        if kind == "categorical":
+            counts = np.zeros((len(rows), n_classes), np.int64)
+            for j in range(neighbors.n_neighbors):
+                counts[np.arange(len(rows)), y[nb[:, j]]] += 1
+            out[offset:offset + len(rows)] = counts.argmax(axis=1)
+        else:
+            out[offset:offset + len(rows)] = y[nb].mean(axis=1)
+        offset += len(rows)
+    return out
 
 
 def fit_predict_holdout(spec: ReaderSpec, X, y: np.ndarray, train, test, *, kind: str,
                         seed: int, n_classes: int | None = None) -> FoldPredictions:
-    """Fit the reader on the train rows of a holdout and predict its test rows (G3a)."""
-    raise NotImplementedError("fit_predict_holdout comes in G3a")
+    """Fit a reader on train rows and predict test rows in their supplied order.
+
+    Args:
+        spec: The reader name and optional custom factory.
+        X: A dense array or a CSR sparse matrix.
+        y: One label per row of X. Only train labels are used for fitting and counters.
+        train: Non-empty, unique integer positions of train rows in X.
+        test: Non-empty, unique integer positions of test rows, disjoint from train.
+        kind: ``"categorical"`` or ``"continuous"``.
+        seed: Passed to the estimator.
+        n_classes: The number of categorical codes for the knn vote.
+
+    Returns:
+        Predictions in test order, optional neighbours, and counters for the single fold.
+
+    Raises:
+        ValueError: Malformed inputs, invalid categorical codes for knn, or predictions
+            with the wrong shape.
+        MeasurementUnavailable: The knn guards refuse the input, or a continuous reader
+            returns non-finite predictions.
+    """
+    _validate_kind(kind)
+    y = np.asarray(y)
+    if y.ndim != 1 or X.shape[0] != len(y):
+        raise ValueError("X and y must have the same number of rows")
+    train, test = _validate_holdout(X, train, test)
+    categorical = kind == "categorical"
+    single_class_folds = 0
+    convergence_warning_folds = 0
+    if spec.builtin and spec.name == "knn":
+        neighbors = holdout_neighbors(X, train, test)
+        values = holdout_knn_predict(neighbors, y, kind, n_classes)
+        if categorical:
+            single_class_folds = int(np.unique(y[train]).size == 1)
+        return FoldPredictions(values, neighbors, single_class_folds, 0)
+    if categorical and np.unique(y[train]).size == 1:
+        p = np.full(len(test), y[train[0]])
+        single_class_folds = 1
+    else:
+        estimator = (spec.factory(kind, seed) if not spec.builtin else
+                     make_estimator(spec.name, kind, seed, sparse=issparse(X)))
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            estimator.fit(X[train], y[train])
+        if any(issubclass(w.category, ConvergenceWarning) for w in caught):
+            convergence_warning_folds = 1
+        for w in caught:
+            if not issubclass(w.category, ConvergenceWarning):
+                warnings.warn(w.message, w.category, stacklevel=2)
+        p = np.asarray(estimator.predict(X[test]))
+    if p.shape != (len(test),):
+        raise ValueError("reader predictions must have one entry per test row")
+    p = p.astype(np.int64 if categorical else np.float64)
+    if not categorical and not np.all(np.isfinite(p)):
+        raise MeasurementUnavailable("the reader returned non-finite predictions")
+    return FoldPredictions(p, None, single_class_folds, convergence_warning_folds)
