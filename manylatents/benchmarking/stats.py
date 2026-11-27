@@ -50,6 +50,8 @@ from manylatents.utils.exceptions import MeasurementUnavailable
 
 MIN_STRATUM_ITEMS = 10
 
+DEFAULT_COMPARISONS = ("post_minus_pre", "model_minus_baseline", "model_minus_model")
+
 
 def _todo(name, group):
     raise NotImplementedError(f"{name} comes in {group}")
@@ -818,8 +820,8 @@ def _summary_null_fields(table, pred, row, split, plan, plan_error, n_permutatio
     return fields
 
 
-def _summary_comparisons(table, rows, stats_by_cell, requested, n_boot):
-    """Build legacy comparisons in first-appearance order, skipping absent cells."""
+def _summary_comparisons(table, rows, stats_by_cell, requested, n_boot, *, baseline=None):
+    """Build requested comparisons in fixed kind order, skipping absent cells."""
     readers, representations = {}, {}
     for pred in table.predictions.values():
         reader = pred.meta.get("reader")
@@ -861,13 +863,48 @@ def _summary_comparisons(table, rows, stats_by_cell, requested, n_boot):
                         if task.kind in measure.kinds:
                             append("reader_minus_baseline", rep, rep, task,
                                    reader, "baseline", measure)
-    # G5d adds model_minus_baseline and model_minus_model comparisons.
+    by_model = {
+        (row["target"], row["producer"], row["measure"], row["stratum"]): row for row in rows
+    }
+    strata = {}
+    for target, model, measure, stratum in by_model:
+        strata.setdefault((target, model, measure), []).append(stratum)
+    models_by_task = {}
+    for (target, _), pred in table.predictions.items():
+        models_by_task.setdefault(target, {}).setdefault(pred.model, pred)
+
+    def append_models(name, task, model_a, model_b):
+        """Append matching strata in measure and first-model row order."""
+        for measure in table.measures.values():
+            if task.kind not in measure.kinds:
+                continue
+            for stratum in strata.get((task.name, model_a, measure.name), ()):
+                a = by_model.get((task.name, model_a, measure.name, stratum))
+                b = by_model.get((task.name, model_b, measure.name, stratum))
+                if a is not None and b is not None:
+                    comparisons.append(_comparison(name, a, b, stats_by_cell, n_boot))
+
+    if "model_minus_baseline" in requested and baseline is not None:
+        for task in table.tasks.values():
+            for model in models_by_task.get(task.name, {}):
+                if model != baseline:
+                    append_models("model_minus_baseline", task, model, baseline)
+    if "model_minus_model" in requested:
+        for task in table.tasks.values():
+            models = list(models_by_task.get(task.name, {}).values())
+            for i, a in enumerate(models):
+                for b in models[i + 1:]:
+                    if a.meta.get("stage") != b.meta.get("stage"):
+                        continue
+                    reader_a, reader_b = a.meta.get("reader"), b.meta.get("reader")
+                    if reader_a is not None and reader_b is not None and reader_a != reader_b:
+                        continue
+                    append_models("model_minus_model", task, a.model, b.model)
     return comparisons
 
 
 def summarize(table, *, primary, n_boot=1000, n_permutations=99, alpha=0.05, margin=0.05,
-              by_stratum=True, comparisons=("post_minus_pre", "model_minus_baseline",
-                                            "model_minus_model"), baseline=None) -> BenchmarkResult:
+              by_stratum=True, comparisons=DEFAULT_COMPARISONS, baseline=None) -> BenchmarkResult:
     """Summarize a score table with shared resampling and refit or fixed prediction nulls.
 
     Args:
@@ -878,15 +915,18 @@ def summarize(table, *, primary, n_boot=1000, n_permutations=99, alpha=0.05, mar
         alpha: Significance threshold strictly between zero and one.
         margin: Nonnegative nuisance margin.
         by_stratum: Whether to request summaries for task strata.
-        comparisons: Requested comparison names in any order.
-        baseline: Optional baseline model name.
+        comparisons: Requested comparison names in any order. Defaults to post_minus_pre,
+            model_minus_baseline, and model_minus_model, emitted in that order.
+        baseline: Optional model name for model_minus_baseline. Without a baseline, the
+            default comparisons skip this kind; other requests containing it raise an error.
 
     Returns:
         Rows, comparisons, manifest, and the source score table.
 
     Raises:
         TypeError: Primary or comparison arguments have invalid types.
-        ValueError: Statistics, split, protocol, measure, or baseline is invalid.
+        ValueError: Statistics, split, protocol, measure, or baseline is invalid, or an
+            explicit nondefault model_minus_baseline request has no baseline.
     """
     n_boot, n_permutations, alpha, margin = check_statistics_arguments(
         n_boot, n_permutations, alpha, margin,
@@ -925,6 +965,9 @@ def summarize(table, *, primary, n_boot=1000, n_permutations=99, alpha=0.05, mar
             )
     if baseline is not None and baseline not in {p.model for p in table.predictions.values()}:
         raise ValueError(f"baseline {baseline!r} is not a model in the score table")
+    if (baseline is None and "model_minus_baseline" in comparisons
+            and tuple(comparisons) != DEFAULT_COMPARISONS):
+        raise ValueError("model_minus_baseline needs a baseline")
     pairs = _value_rows(table, primary=primary, n_boot=n_boot, alpha=alpha, margin=margin,
                         by_stratum=by_stratum)
     plans, plan_errors = {}, {}
@@ -993,7 +1036,9 @@ def summarize(table, *, primary, n_boot=1000, n_permutations=99, alpha=0.05, mar
         rows.append({key: val.item() if isinstance(val, np.generic) else val
                      for key, val in row.items()})
     stats_by_cell = {row["cell_id"]: stats for row, stats in pairs}
-    compared = _summary_comparisons(table, rows, stats_by_cell, comparisons, n_boot)
+    compared = _summary_comparisons(
+        table, rows, stats_by_cell, comparisons, n_boot, baseline=baseline,
+    )
     arguments = {
         "primary": {"measure": primary.measure, "reader": primary.reader,
                     "producers": primary.producers},
