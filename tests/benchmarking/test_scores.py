@@ -116,6 +116,13 @@ def test_protocol_id_ignores_producers():
     split4 = make_splits(task, folds=4)
     d = score(task, split4, [_given(task, "a").produce(task, split4)], ["spearman"])
     assert d.protocol_id != a.protocol_id
+    # Without groups, 4 and 5 folds are both kfold: only the split_ids tell them apart.
+    plain = Task("v", task.item_ids, task.truth, "continuous")
+    plain5, plain4 = make_splits(plain, folds=5), make_splits(plain, folds=4)
+    assert plain5.kind == plain4.kind == "kfold"
+    f5 = score(plain, plain5, [_given(plain, "a").produce(plain, plain5)], ["spearman"])
+    f4 = score(plain, plain4, [_given(plain, "a").produce(plain, plain4)], ["spearman"])
+    assert f4.protocol_id != f5.protocol_id
     e = score(task, split, [_given(task, "a").produce(task, split)], ["spearman", "r2"])
     assert e.protocol_id != a.protocol_id
 

@@ -32,6 +32,9 @@ PUBLIC_NAMES_G3A = PUBLIC_NAMES_G2 + ["Producer", "Predictions", "SeedPrediction
 PUBLIC_NAMES_G3B = PUBLIC_NAMES_G3A + ["LinearProbe", "fit_linear_probe", "LoadedProbe",
                                      "save_knn_reference"]
 
+# G4b1 appends the score table names (the benchmarking plan, section 2.1).
+PUBLIC_NAMES_G4B1 = PUBLIC_NAMES_G3B + ["ScoreTable", "score", "SCORE_SCHEMA", "SCORE_FIELDS"]
+
 
 def _loaded_heavy_modules(code):
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
@@ -53,8 +56,8 @@ def test_a_run_does_not_load_torch():
 def test_public_names():
     import manylatents.benchmarking as evals
 
-    assert evals.__all__ == PUBLIC_NAMES_G3B
-    for name in PUBLIC_NAMES_G3B:
+    assert evals.__all__ == PUBLIC_NAMES_G4B1
+    for name in PUBLIC_NAMES_G4B1:
         assert hasattr(evals, name)
     assert evals.MODULE_VERSION == "0.1.0"
     assert not hasattr(evals, "__version__")
