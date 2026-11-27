@@ -104,7 +104,7 @@ and `Target(name, values, kind, role="signal", source="provided", groups=None)`.
 | Representation field | Allowed values and default |
 |---|---|
 | `name` | Required non-empty string, unique among representations. |
-| `array` | Required dense array-like or scipy sparse matrix of shape `(n, d)`, with at least one row and column. Real numeric or bool. Floating-point types, including float32 and float64, are kept. Integer and bool types become float64. Sparse input becomes CSR and stays sparse. Non-finite values raise `ValueError`. |
+| `array` | Required dense array-like or scipy sparse matrix of shape `(n, d)`, with at least one row and column. Real numeric or bool. float32 and float64 are kept. Every other numeric type (float16, integer and bool) becomes float64. Sparse input becomes CSR and stays sparse. Non-finite values raise `ValueError`. |
 | `stage` | Required: `"pre"` or `"post"`. |
 | `fit_scope` | `"all_rows"`, `"train_rows"` or `"unknown"`. Default `"unknown"`. Recorded only. |
 | `target_seen_by_pipeline` | `True` means every target; a target name or a set of target names identifies specific targets. Default: none. An unknown target name raises `ValueError`. Primary rows for a target the pipeline saw are `descriptive`. |

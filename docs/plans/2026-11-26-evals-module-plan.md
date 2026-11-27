@@ -396,12 +396,12 @@ Rules for `Representation.__post_init__` (set fields with `object.__setattr__`; 
 `ValueError` whose message names the representation):
 1. `name` is a non-empty `str`. `stage` is in `STAGES`. `fit_scope` is in `FIT_SCOPES`.
 2. Sparse input (`scipy.sparse.issparse`): `X = array.tocsr()`. It must be 2-D with at least one
-   row and one column. If its dtype is not floating, `X = X.astype(np.float64)`. If
+   row and one column. If its dtype is not float32 or float64, `X = X.astype(np.float64)`. If
    `np.isfinite(X.data)` is not all true: "has non-finite values". Never call `toarray`,
    `todense` or `.A`. A sparse matrix stays sparse.
 3. Dense input: `X = np.asarray(array)`. It must be 2-D, at least 1 × 1, with a real numeric or
-   bool dtype (complex and object are refused). If the dtype is not floating, `X =
-   X.astype(np.float64)`. All values must be finite.
+   bool dtype (complex and object are refused). If the dtype is not float32 or float64 (for
+   example float16), `X = X.astype(np.float64)`. All values must be finite.
 4. `target_seen_by_pipeline`: `True` (also `np.True_`) stays `True`. `False` or `None` becomes
    `frozenset()`. A `str` becomes `frozenset({value})`. Any other iterable becomes a frozenset of
    its items, and each item must be a `str`.
@@ -499,7 +499,7 @@ def synth():
 
 | Test | Asserts |
 |---|---|
-| `test_dense_array_is_counted_and_made_float` | an int (5, 3) array: `n_rows == 5`, `dim == 3`, `sparse is False`, dtype float64; a float32 array keeps float32 |
+| `test_dense_array_is_counted_and_made_float` | an int (5, 3) array: `n_rows == 5`, `dim == 3`, `sparse is False`, dtype float64; a float32 array keeps float32; a float16 array becomes float64 |
 | `test_sparse_array_stays_sparse` | a COO and a CSR input both give `sp.issparse(rep.array)` and format `"csr"`; an int sparse input gets float64 data |
 | `test_non_finite_representation_is_refused` | NaN in a dense array and inf in sparse data: `ValueError` matching `"non-finite"` |
 | `test_array_must_be_two_dimensional_and_numeric` | 1-D, 3-D, object and complex arrays: `ValueError` |

@@ -89,7 +89,7 @@ class Representation:
             raise ValueError(prefix + "array must be 2-D with at least one row and column")
         if X.dtype.kind not in "biuf":
             raise ValueError(prefix + "array must have a real numeric or bool dtype")
-        if not np.issubdtype(X.dtype, np.floating):
+        if X.dtype not in (np.float32, np.float64):
             X = X.astype(np.float64)
         if not np.isfinite(X.data if sp.issparse(X) else X).all():
             raise ValueError(prefix + "has non-finite values")

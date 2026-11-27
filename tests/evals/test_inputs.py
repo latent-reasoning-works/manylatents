@@ -44,6 +44,9 @@ def test_dense_array_is_counted_and_made_float():
     rep32 = Representation("b", np.ones((4, 2), dtype=np.float32), stage="post")
     assert rep32.array.dtype == np.float32
 
+    rep16 = Representation("h", np.ones((4, 2), dtype=np.float16), stage="post")
+    assert rep16.array.dtype == np.float64
+
     rep_bool = Representation("c", np.array([[True, False], [False, True]]), stage="pre")
     assert rep_bool.array.dtype == np.float64
 
