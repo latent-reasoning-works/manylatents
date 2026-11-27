@@ -1,4 +1,6 @@
 """Benchmark representations of the same rows against targets (v0.1). It imports no torch."""
+from __future__ import annotations
+
 from manylatents.benchmarking.inputs import Representation, Target
 from manylatents.benchmarking.probes import (
     LinearProbe,
@@ -23,7 +25,16 @@ from manylatents.benchmarking.result import (
     BenchmarkResult,
 )
 from manylatents.benchmarking.run import run_benchmark
-from manylatents.benchmarking.scores import SCORE_FIELDS, SCORE_SCHEMA, ScoreTable, score
+from manylatents.benchmarking.scores import (
+    SCORE_FIELDS,
+    SCORE_SCHEMA,
+    ExternalMeasure,
+    ExternalScores,
+    ScoreTable,
+    SuccessRule,
+    score,
+)
+from manylatents.benchmarking.sources import BenchmarkSource, LoadedBenchmark, TableSource
 from manylatents.benchmarking.splits import SplitPlan, external_split, holdout_split, make_splits
 from manylatents.benchmarking.tasks import Task
 
@@ -32,4 +43,6 @@ __all__ = ["Representation", "Target", "run_benchmark", "BenchmarkResult", "ROW_
            "MODULE_VERSION", "Task", "SplitPlan", "make_splits", "holdout_split",
            "external_split", "Producer", "Predictions", "SeedPredictions", "ReaderProducer",
            "GivenPredictions", "LinearProbe", "fit_linear_probe", "LoadedProbe",
-           "save_knn_reference", "ScoreTable", "score", "SCORE_SCHEMA", "SCORE_FIELDS"]
+           "save_knn_reference", "ScoreTable", "score", "SCORE_SCHEMA", "SCORE_FIELDS",
+           "ExternalMeasure", "ExternalScores", "SuccessRule", "BenchmarkSource",
+           "LoadedBenchmark", "TableSource"]
