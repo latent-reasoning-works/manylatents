@@ -185,8 +185,10 @@ def test_main_with_benchmark_default_matches_api_run():
                     "benchmark.options.n_permutations=9", "logger=none", "seed=0"])
     result = main.__wrapped__(cfg) if hasattr(main, "__wrapped__") else main(cfg)
     targets = OmegaConf.to_container(cfg.benchmark.targets, resolve=True)
+    # gaussian_blobs.yaml sets centers: 5; the datamodule's own default is None (3 centers).
     direct = run(algorithm="pca", targets=targets,
-                 benchmark={"folds": 5, "n_boot": 0, "n_permutations": 9}, **RUN)
+                 benchmark={"folds": 5, "n_boot": 0, "n_permutations": 9},
+                 **{**RUN, "data_kwargs": {"n_samples": 300, "centers": cfg.data.centers}})
     assert _recorded(result["benchmark"].rows) == _recorded(direct["benchmark"].rows)
 
 

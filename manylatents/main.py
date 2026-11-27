@@ -4,9 +4,11 @@ from __future__ import annotations
 import functools
 import logging
 import os
+from pathlib import Path
 from typing import Any
 
 import hydra
+from hydra.core.hydra_config import HydraConfig
 from lightning import Callback, LightningDataModule, Trainer
 from omegaconf import DictConfig, OmegaConf
 
@@ -142,6 +144,48 @@ def _instantiate_sampling(cfg: DictConfig) -> dict[str, Any] | None:
     }
 
 
+def _instantiate_benchmark(cfg: DictConfig) -> tuple[list[dict] | None, dict | None]:
+    """Resolve and validate benchmark targets and options.
+
+    Args:
+        cfg: Experiment configuration with an optional benchmark node.
+
+    Returns:
+        Targets and options, or two None values when benchmarking is disabled.
+
+    Raises:
+        TypeError: The benchmark node or options are not dictionaries.
+        ValueError: The node has unknown keys or lacks a non-empty targets list.
+    """
+    if cfg.get("benchmark") is None:
+        return None, None
+    node = OmegaConf.to_container(cfg.benchmark, resolve=True)
+    if not isinstance(node, dict):
+        raise TypeError("benchmark config must be a dict")
+    unknown = set(node) - {"targets", "options"}
+    if unknown:
+        raise ValueError(
+            f"benchmark config: unknown keys {sorted(unknown)}; allowed: ['options', 'targets']"
+        )
+    targets = node.get("targets")
+    if not isinstance(targets, list) or not targets:
+        raise ValueError("benchmark config needs 'targets', a non-empty list")
+    options = node.get("options")
+    if options is None:
+        options = {}
+    if not isinstance(options, dict):
+        raise TypeError("benchmark config 'options' must be a dict")
+    return targets, options
+
+
+def _benchmark_output_dir() -> Path | None:
+    """Return Hydra's runtime output directory when it is available."""
+    if not HydraConfig.initialized():
+        return None
+    output_dir = OmegaConf.select(HydraConfig.get(), "runtime.output_dir", default=None)
+    return Path(output_dir) if output_dir else None
+
+
 def _init_wandb(cfg: DictConfig):
     """Initialize a wandb run from config. Returns the run or None."""
     wandb_disabled = should_disable_wandb(cfg) or wandb is None
@@ -206,6 +250,7 @@ def main(cfg: DictConfig) -> dict[str, Any]:
         flatten_and_unroll_metrics(cfg.metrics) if cfg.metrics is not None else None
     )
     sampling = _instantiate_sampling(cfg)
+    targets, benchmark = _instantiate_benchmark(cfg)
 
     result = run_experiment(
         datamodule=datamodule,
@@ -215,12 +260,21 @@ def main(cfg: DictConfig) -> dict[str, Any]:
         metrics=metrics,
         metrics_cfg=cfg.metrics,
         sampling=sampling,
+        targets=targets,
+        benchmark=benchmark,
         seed=cfg.seed,
         eval_only=getattr(cfg, "eval_only", False),
         pretrained_ckpt=getattr(cfg, "pretrained_ckpt", None),
         cache_dir=getattr(cfg, "cache_dir", None),
         wandb_run=wandb_run,
     )
+
+    if result.get("benchmark") is not None:
+        output_dir = _benchmark_output_dir()
+        if output_dir is not None:
+            benchmark_path = Path(output_dir) / "benchmark"
+            result["benchmark"].write(benchmark_path)
+            logger.info("Benchmark written to: %s", benchmark_path)
 
     return result
 
