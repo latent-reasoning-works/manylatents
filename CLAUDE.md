@@ -73,9 +73,30 @@ Hydra instantiation configs (algorithm, data, metric, callback YAMLs) belong her
 
 When tagging a release:
 1. **Bump `version` in `pyproject.toml` first** — PyPI rejects uploads if the version already exists.
-2. Run `uv run pytest tests/ -x -q` to verify.
-3. Commit the version bump, push to main, then create the tag/release.
-4. Watch the Publish to PyPI workflow with `gh run watch`.
+2. In `CHANGELOG.md`, turn `[Unreleased]` into `[<version>] - <date>` and start a new empty `[Unreleased]`.
+3. **Write the release note** (see "Release notes" below): rename `docs/notes/unreleased.md` to
+   `docs/notes/<version>.md`, and update the table in `docs/notes/index.md` and the Notes entry in `mkdocs.yml`.
+   The maintainer reads and edits the note before the tag; a note nobody edited is not ready.
+4. Run `uv run pytest tests/ -x -q` to verify.
+5. Commit the version bump, push to main, then create the tag/release. The release body is three lines of
+   summary, a link to the note on the docs site, and GitHub's generated notes ("Generate release notes",
+   grouped by `.github/release.yml`).
+6. Watch the Publish to PyPI workflow with `gh run watch`.
+
+### Release notes
+
+One note per release in `docs/notes/`, in the style of Carmack's old `.plan` files and in César's voice.
+Draft it from the merged PRs, their design docs and their review threads since the last tag.
+
+- A dated entry, first person, plain and a bit casual: "So, ...", "Here's why:", "That was wrong.",
+  "Still very much a work in progress". Spoken rhythm, short paragraphs, no marketing words.
+- Lead with why the release exists (the issue or the question it answers), then what changed.
+- A plain-text block of items: `*` is in this release, `-` is not yet.
+- Say what was tried and what was wrong first, and what review caught. Errors and nulls are findings.
+- Every number names its source: a test, a script, a run, or a PR.
+- The known gaps and what comes next, at the end. Sign it `— César`.
+- This repo is public: never name a private downstream consumer.
+- Between releases, add to `docs/notes/unreleased.md` as PRs merge, so the note is not written from memory.
 
 ## Pre-push checklist
 
