@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 
 import manylatents.benchmarking.stats as stats
-from manylatents.benchmarking.folds import holdout_split, make_splits
 from manylatents.benchmarking.inputs import Representation, rng_for
 from manylatents.benchmarking.measures import balanced_accuracy
 from manylatents.benchmarking.null import null_summary, plan_permutations
@@ -16,6 +15,7 @@ from manylatents.benchmarking.producers import ReaderProducer
 from manylatents.benchmarking.readers import holdout_knn_predict, holdout_neighbors
 from manylatents.benchmarking.resample import draw_bootstrap
 from manylatents.benchmarking.scores import score
+from manylatents.benchmarking.splits import holdout_split, make_splits
 from manylatents.benchmarking.stats import Primary, summarize
 from manylatents.benchmarking.tasks import Task
 

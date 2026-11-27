@@ -3,12 +3,12 @@ model_minus_model, merge_scores and the refusals."""
 import numpy as np
 import pytest
 
-from manylatents.benchmarking.folds import external_split, make_splits
 from manylatents.benchmarking.inputs import Representation, rng_for
 from manylatents.benchmarking.measures import balanced_accuracy
 from manylatents.benchmarking.producers import GivenPredictions, ReaderProducer
 from manylatents.benchmarking.resample import draw_bootstrap, resampled
 from manylatents.benchmarking.scores import score
+from manylatents.benchmarking.splits import external_split, make_splits
 from manylatents.benchmarking.stats import Primary, merge_scores, summarize
 from manylatents.benchmarking.tasks import Task
 

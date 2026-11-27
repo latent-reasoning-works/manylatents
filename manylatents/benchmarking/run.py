@@ -19,7 +19,6 @@ from numbers import Real
 
 import numpy as np
 
-from manylatents.benchmarking.folds import prepare_target
 from manylatents.benchmarking.inputs import (
     Representation,
     Target,
@@ -61,6 +60,7 @@ from manylatents.benchmarking.result import (
     cell_id,
     pair_id,
 )
+from manylatents.benchmarking.splits import prepare_target
 from manylatents.utils.exceptions import MeasurementUnavailable
 
 logger = logging.getLogger(__name__)

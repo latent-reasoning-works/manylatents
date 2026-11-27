@@ -8,12 +8,12 @@ import dataclasses
 import numpy as np
 import pytest
 
-from manylatents.benchmarking.folds import external_split, make_splits
 from manylatents.benchmarking.inputs import rng_for, sha12
 from manylatents.benchmarking.measures import Measure, absolute_error
 from manylatents.benchmarking.producers import GivenPredictions
 from manylatents.benchmarking.resample import draw_bootstrap, percentile_interval
 from manylatents.benchmarking.scores import SuccessRule, score
+from manylatents.benchmarking.splits import external_split, make_splits
 from manylatents.benchmarking.stats import Primary, summarize
 from manylatents.benchmarking.tasks import Task
 

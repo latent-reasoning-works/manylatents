@@ -8,10 +8,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from manylatents.benchmarking.folds import external_split
 from manylatents.benchmarking.inputs import Representation
 from manylatents.benchmarking.producers import GivenPredictions, ReaderProducer
 from manylatents.benchmarking.scores import ExternalMeasure, ExternalScores, SuccessRule, score
+from manylatents.benchmarking.splits import external_split
 from manylatents.benchmarking.stats import Primary, summarize
 from manylatents.benchmarking.suite import Suite, run_suite
 from manylatents.benchmarking.tasks import Task

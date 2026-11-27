@@ -6,13 +6,13 @@ and changes the import line below.
 import numpy as np
 import pytest
 
-from manylatents.benchmarking.folds import (
+from manylatents.benchmarking.inputs import Target
+from manylatents.benchmarking.splits import (
     external_split,
     holdout_split,
     make_splits,
     prepare_target,
 )
-from manylatents.benchmarking.inputs import Target
 from manylatents.benchmarking.tasks import Task
 
 from .conftest import golden_record

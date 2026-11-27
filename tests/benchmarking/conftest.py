@@ -58,11 +58,11 @@ def fixture_table(name):
         The table, and the fixture's options that ``summarize`` takes (``n_boot``,
         ``n_permutations``, ``alpha``, ``margin`` when the fixture sets them).
     """
-    from manylatents.benchmarking.folds import make_splits
     from manylatents.benchmarking.measures import measures_for
     from manylatents.benchmarking.producers import ReaderProducer
     from manylatents.benchmarking.readers import resolve_readers
     from manylatents.benchmarking.scores import score
+    from manylatents.benchmarking.splits import make_splits
 
     from .golden.make_golden import build_fixtures
 

@@ -6,7 +6,6 @@ import numpy as np
 import pytest
 import scipy.sparse as sp
 
-from manylatents.benchmarking.folds import external_split, holdout_split
 from manylatents.benchmarking.inputs import Representation
 from manylatents.benchmarking.probes import (
     LinearProbe,
@@ -16,6 +15,7 @@ from manylatents.benchmarking.probes import (
 )
 from manylatents.benchmarking.readers import make_estimator
 from manylatents.benchmarking.result import MODULE_VERSION, fingerprint
+from manylatents.benchmarking.splits import external_split, holdout_split
 from manylatents.benchmarking.tasks import Task
 
 from .conftest import make_blobs

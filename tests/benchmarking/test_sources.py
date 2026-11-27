@@ -4,12 +4,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from manylatents.benchmarking.folds import external_split
 from manylatents.benchmarking.producers import GivenPredictions
 from manylatents.benchmarking.scores import ExternalMeasure, ExternalScores, SuccessRule
 from manylatents.benchmarking.sources import LoadedBenchmark, TableSource
+from manylatents.benchmarking.splits import external_split
 from manylatents.benchmarking.tasks import Task
-
 
 
 def _measures():

@@ -7,7 +7,6 @@ import pandas as pd
 import pytest
 import scipy.sparse as sp
 
-from manylatents.benchmarking.folds import external_split, holdout_split, make_splits
 from manylatents.benchmarking.inputs import Representation, Target
 from manylatents.benchmarking.producers import GivenPredictions, Predictions, ReaderProducer
 from manylatents.benchmarking.readers import (
@@ -17,6 +16,7 @@ from manylatents.benchmarking.readers import (
     knn_size,
     out_of_fold,
 )
+from manylatents.benchmarking.splits import external_split, holdout_split, make_splits
 from manylatents.benchmarking.tasks import Task
 
 from .conftest import make_blobs

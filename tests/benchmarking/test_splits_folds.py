@@ -1,12 +1,12 @@
-"""Tests of manylatents.benchmarking.folds: label-free folds, removed rows, split ids, unreachable
+"""Tests of manylatents.benchmarking.splits: label-free folds, removed rows, split ids, unreachable
 rows."""
 import hashlib
 
 import numpy as np
 from sklearn.model_selection import KFold
 
-from manylatents.benchmarking.folds import group_folds, prepare_target, split_id, unreachable_rows
 from manylatents.benchmarking.inputs import Target
+from manylatents.benchmarking.splits import group_folds, prepare_target, split_id, unreachable_rows
 
 
 def _kfold_vector(n, k, seed):

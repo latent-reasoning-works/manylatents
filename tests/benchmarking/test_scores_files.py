@@ -9,7 +9,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from manylatents.benchmarking.folds import external_split, make_splits
 from manylatents.benchmarking.inputs import Representation, Target
 from manylatents.benchmarking.producers import GivenPredictions, ReaderProducer
 from manylatents.benchmarking.scores import (
@@ -19,6 +18,7 @@ from manylatents.benchmarking.scores import (
     ScoreTable,
     score,
 )
+from manylatents.benchmarking.splits import external_split, make_splits
 from manylatents.benchmarking.tasks import Task
 
 from .conftest import make_blobs
