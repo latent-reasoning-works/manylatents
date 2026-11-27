@@ -1,0 +1,177 @@
+"""End-to-end tests of run_benchmark outputs: comparisons, identical reruns, the written files."""
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+import scipy.sparse as sp
+
+from manylatents.evals import COMPARISON_FIELDS, Representation, Target, run_benchmark
+from manylatents.evals.result import pair_id
+
+RUN = dict(n_boot=200, n_permutations=99)
+
+
+def _comparisons(result, **match):
+    return [c for c in result.comparisons if all(c[k] == v for k, v in match.items())]
+
+
+def _one(result, **match):
+    hits = _comparisons(result, **match)
+    assert len(hits) == 1, f"{len(hits)} comparisons match {match}"
+    return hits[0]
+
+
+def _pre_and_post(synth, n=600):
+    X, y = synth.blobs(n=n)
+    reps = [Representation("pre", X, stage="pre"),
+            Representation("post", synth.noise(n=n), stage="post")]
+    return reps, y
+
+
+def test_post_minus_pre_detects_a_dropped_signal(synth):
+    reps, y = _pre_and_post(synth)
+    result = run_benchmark(reps, [Target("y", y, kind="categorical")], **RUN)
+    comparison = _one(result, comparison="post_minus_pre", target="y", reader_a="knn",
+                      measure="balanced_accuracy")
+    assert comparison["representation_a"] == "post"
+    assert comparison["representation_b"] == "pre"
+    assert comparison["stage_a"] == "post"
+    assert comparison["stage_b"] == "pre"
+    assert comparison["reader_b"] == "knn"
+    assert comparison["primary"] is True
+    assert comparison["status"] == "ok"
+    assert comparison["difference"] == pytest.approx(comparison["value_a"] - comparison["value_b"])
+    assert comparison["difference"] < 0
+    assert comparison["ci_high"] < 0
+
+
+def test_reader_minus_baseline(synth):
+    X, y = synth.blobs(n=600)
+    result = run_benchmark([Representation("pre", X, stage="pre")],
+                           [Target("y", y, kind="categorical")], **RUN)
+    comparison = _one(result, comparison="reader_minus_baseline", reader_a="knn",
+                      measure="balanced_accuracy")
+    assert comparison["reader_b"] == "baseline"
+    assert comparison["ci_low"] > 0
+    assert comparison["pair_id"] == pair_id(comparison["comparison"], comparison["cell_id_a"],
+                                            comparison["cell_id_b"])
+    cells = {row["cell_id"]: row for row in result.rows}
+    assert cells[comparison["cell_id_a"]]["reader"] == "knn"
+    assert cells[comparison["cell_id_b"]]["reader"] == "baseline"
+    assert len(result.comparisons) == 4
+    assert not _comparisons(result, comparison="post_minus_pre")
+    assert not _comparisons(result, reader_a="baseline")
+    for item in result.comparisons:
+        assert list(item) == list(COMPARISON_FIELDS)
+        assert item["benchmark_id"] == result.manifest["benchmark_id"]
+        assert item["cell_id_a"] in cells and item["cell_id_b"] in cells
+
+
+def test_comparison_status_follows_its_rows(synth):
+    X, y = synth.blobs(n=300)
+    post = sp.random(300, 1001, density=0.01, format="csr", random_state=0)
+    reps = [Representation("pre", X, stage="pre"), Representation("post", post, stage="post")]
+    result = run_benchmark(reps, [Target("y", y, kind="categorical")], n_boot=0,
+                           n_permutations=0)
+    knn = _one(result, comparison="post_minus_pre", reader_a="knn", measure="balanced_accuracy")
+    assert knn["status"] == "unavailable"
+    assert knn["difference"] is None
+    assert knn["ci_low"] is None
+    assert knn["note"].startswith("a unavailable: ")
+    assert "reduced representation" in knn["note"]
+    linear = _one(result, comparison="post_minus_pre", reader_a="linear",
+                  measure="balanced_accuracy")
+    assert linear["status"] == "ok"
+    assert linear["note"] is None
+    assert linear["difference"] == pytest.approx(linear["value_a"] - linear["value_b"])
+    assert linear["ci_low"] is None
+    assert "interval_off" in linear["interval_note"]
+
+
+def test_comparisons_flag_descriptive_rows(synth):
+    X, y = synth.blobs(n=600)
+    reps = [Representation("pre", X, stage="pre"),
+            Representation("post", synth.noise(n=600), stage="post",
+                           target_seen_by_pipeline={"y"})]
+    targets = [Target("y", y, kind="categorical"),
+               Target("clusters", y, kind="categorical", source="derived")]
+    result = run_benchmark(reps, targets, **RUN)
+
+    post_minus_pre = _comparisons(result, comparison="post_minus_pre", target="y")
+    assert post_minus_pre
+    for item in post_minus_pre:
+        assert item["descriptive_a"] is True
+        assert item["descriptive_b"] is False
+
+    for representation, flag in (("post", True), ("pre", False)):
+        items = _comparisons(result, comparison="reader_minus_baseline", target="y",
+                             representation_a=representation)
+        assert items
+        for item in items:
+            assert item["descriptive_a"] is flag
+            assert item["descriptive_b"] is flag
+
+    derived = _comparisons(result, target="clusters")
+    assert derived
+    for item in derived:
+        assert item["descriptive_a"] is True
+        assert item["descriptive_b"] is True
+
+
+def test_same_inputs_give_identical_results(synth):
+    reps, y = _pre_and_post(synth, n=300)
+    groups = synth.groups(300, 12)
+    batch = np.array([f"b{int(g[1:]) % 2}" for g in groups], dtype=object)
+    targets = [Target("y", y, kind="categorical"),
+               Target("batch", batch, kind="categorical", role="nuisance", groups=groups)]
+    first = run_benchmark(reps, targets, n_boot=50, n_permutations=19)
+    second = run_benchmark(reps, targets, n_boot=50, n_permutations=19)
+
+    def without_seconds(rows):
+        return [{k: v for k, v in row.items() if k != "seconds"} for row in rows]
+
+    batch_row = [r for r in first.rows if r["target"] == "batch" and r["primary"]][0]
+    assert batch_row["exact"] is False
+    assert without_seconds(first.rows) == without_seconds(second.rows)
+    assert first.comparisons == second.comparisons
+    assert first.manifest == second.manifest
+
+
+def test_write_round_trip(synth, tmp_path):
+    X, y = synth.blobs(n=300)
+    y = np.array([label.replace("c", "klass_qx7_") for label in y], dtype=object)
+    y[0] = "klass_qx7_rare"
+    y[1] = "klass_qx7_rare"
+    result = run_benchmark([Representation("pre_data", X, stage="pre")],
+                           [Target("celltype_qx7", y, kind="categorical")], n_boot=50,
+                           n_permutations=19)
+
+    plain = result.write(tmp_path / "plain")
+    assert len(plain["results"].read_text().splitlines()) == len(result.rows) + 1
+    table = pd.read_csv(plain["results"], dtype=str)
+    assert len(table) == len(result.rows)
+    manifest = json.loads(plain["manifest"].read_text())
+    assert set(table["benchmark_id"]) == {manifest["benchmark_id"]}
+    assert manifest["benchmark_id"] == result.manifest["benchmark_id"]
+    entry = manifest["targets"][0]
+    assert entry["split_ids"] == {"0": result.rows[0]["split_id"]}
+    assert entry["removed_classes"] == ["klass_qx7_rare"]
+    plain_text = "".join(path.read_text() for path in plain.values())
+    assert "celltype_qx7" in plain_text
+    assert "klass_qx7_rare" in plain_text
+
+    anon = result.write(tmp_path / "anon", anonymize=True)
+    for path in anon.values():
+        assert "qx7" not in path.read_text()
+
+
+def test_target_values_never_enter_the_files(synth, tmp_path):
+    values = 987654.321 + 1e-4 * np.arange(300)
+    result = run_benchmark([Representation("noise", synth.noise(n=300), stage="pre")],
+                           [Target("t", values, kind="continuous")], n_boot=50,
+                           n_permutations=19)
+    for anonymize, folder in ((False, "plain"), (True, "anon")):
+        paths = result.write(tmp_path / folder, anonymize=anonymize)
+        for path in paths.values():
+            assert "987654.3" not in path.read_text()
