@@ -60,26 +60,91 @@ def _benchmark_options(benchmark):
     )
 
 
+def _read_from(dataset, source: str) -> np.ndarray:
+    """Read a target or group source from a dataset as a NumPy array.
+
+    Args:
+        dataset: Dataset supplying labels, attributes, or metadata.
+        source: ``labels``, ``attr:<name>``, or ``metadata.<column>``.
+
+    Returns:
+        Array containing the source values.
+
+    Raises:
+        ValueError: If the source is invalid or unavailable.
+    """
+    import pandas as pd
+    import torch
+
+    if source == "labels":
+        get_labels = getattr(dataset, "get_labels", None)
+        value = get_labels() if callable(get_labels) else None
+        if value is None:
+            raise ValueError(f"Source {source!r} requires dataset.get_labels() to return labels")
+    elif isinstance(source, str) and source.startswith("attr:") and source[5:]:
+        try:
+            value = getattr(dataset, source[5:])
+        except AttributeError as exc:
+            raise ValueError(f"Source {source!r} requires a dataset attribute") from exc
+    elif isinstance(source, str) and source.startswith("metadata.") and source[9:]:
+        metadata = getattr(dataset, "metadata", None)
+        if not isinstance(metadata, pd.DataFrame):
+            raise ValueError(f"Source {source!r} requires a metadata DataFrame")
+        try:
+            value = metadata[source[9:]]
+        except KeyError as exc:
+            raise ValueError(f"Source {source!r} requires a metadata column") from exc
+    else:
+        raise ValueError(f"Unknown target source: {source!r}")
+
+    if torch.is_tensor(value):
+        return value.detach().cpu().numpy()
+    if isinstance(value, (pd.Series, pd.Index, pd.DataFrame)):
+        return value.to_numpy()
+    return np.asarray(value)
+
+
 def _resolve_targets(targets, dataset):
     """Resolve targets against the original dataset before post-fit sampling."""
-    import torch
     from manylatents.benchmarking import Target
 
+    message = (
+        'targets must be a Target, a list/tuple of Targets or target specs (mappings), '
+        'or "labels"'
+    )
     if isinstance(targets, str):
         if targets != "labels":
-            raise ValueError('targets must be a Target, a list/tuple of Targets, or "labels"')
-        get_labels = getattr(dataset, "get_labels", None)
-        labels = get_labels() if callable(get_labels) else None
-        if labels is None:
-            raise ValueError('targets="labels" requires dataset.get_labels() to return labels')
-        if torch.is_tensor(labels):
-            labels = labels.detach().cpu().numpy()
-        return [Target("labels", labels, kind="categorical")]
+            raise ValueError(message)
+        return [Target("labels", _read_from(dataset, "labels"), kind="categorical")]
     if isinstance(targets, Target):
         return [targets]
-    if isinstance(targets, (list, tuple)) and all(isinstance(t, Target) for t in targets):
-        return list(targets)
-    raise TypeError('targets must be a Target, a list/tuple of Targets, or "labels"')
+    if not isinstance(targets, (list, tuple)):
+        raise TypeError(message)
+    allowed = ("from", "name", "kind", "role", "source", "groups")
+    resolved = []
+    for spec in targets:
+        if isinstance(spec, Target):
+            resolved.append(spec)
+            continue
+        if not isinstance(spec, Mapping):
+            raise TypeError(message)
+        unknown = [key for key in spec if key not in allowed]
+        if unknown:
+            raise ValueError(
+                f"Unknown target spec keys: {unknown!r}; allowed keys: {', '.join(allowed)}"
+            )
+        if "from" not in spec:
+            raise ValueError("Target spec requires 'from'")
+        source = spec["from"]
+        if "kind" not in spec:
+            raise ValueError(f"Target spec {source!r} requires 'kind'")
+        values = _read_from(dataset, source)
+        name = source[5:] if source.startswith("attr:") else source.removeprefix("metadata.")
+        options = {key: spec[key] for key in ("kind", "role", "source") if key in spec}
+        if "groups" in spec:
+            options["groups"] = _read_from(dataset, spec["groups"])
+        resolved.append(Target(spec.get("name", name), values, **options))
+    return resolved
 
 
 def _run_targets(embeddings, dataset, targets, options, evaluate_options, n_original, indices):
@@ -481,6 +546,7 @@ def evaluate(
         targets: A ``manylatents.benchmarking.Target``, a list/tuple of them, or
             ``"labels"`` from dataset.get_labels(). Adds a benchmark of the
             embedding and available dataset data; never forwarded to metrics.
+            A list/tuple of target specs can read labels, attributes, or metadata columns.
         benchmark: Optional Mapping with keys readers, folds, seeds, n_boot,
             n_permutations, alpha, margin, max_rows, pre, fit_scope, training_cutoff.
             The first eight keys are run_benchmark options. pre=None uses numeric
