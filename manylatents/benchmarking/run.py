@@ -111,7 +111,7 @@ def run_benchmark(
         max_rows: Shared row cap, or None to retain all input rows.
 
     Returns:
-        Ordered score rows, paired comparisons, and the run manifest.
+        Ordered score rows, paired comparisons, and the run manifest with its protocol_id.
 
     Raises:
         ValueError: Arguments, metadata keys, or input alignment are invalid.
@@ -184,6 +184,7 @@ def run_benchmark(
                  for task in summary.manifest["tasks"]],
         subsample=subsample,
     )
+    manifest["protocol_id"] = summary.manifest["protocol_id"]
     for row in rows:
         row["benchmark_id"] = manifest["benchmark_id"]
     for comparison in comparisons:
