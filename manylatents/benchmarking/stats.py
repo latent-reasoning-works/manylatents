@@ -726,8 +726,52 @@ def _null_kind(table, pred) -> str:
     return "fixed_predictions"
 
 
+def _fixed_prediction_statistic(measure, pred, y, kind):
+    """Recompute a set or item statistic with fixed predictions and permuted truths.
+
+    Args:
+        measure: Set or item measure with a scoring function.
+        pred: Predictions in scored-item order for each seed.
+        y: Permuted truths in scored-item order.
+        kind: Categorical or continuous task kind.
+
+    Returns:
+        Mean statistic over seeds.
+
+    Raises:
+        MeasurementUnavailable: A set statistic is unavailable or a seed has no valid items.
+    """
+    if measure.level == "set":
+        return float(np.mean([measure.fn(y, sp.values) for sp in pred.per_seed]))
+    arrays = []
+    convert = int if kind == "categorical" else float
+    for sp in pred.per_seed:
+        values = np.full(len(y), np.nan, dtype=np.float64)
+        ok = np.zeros(len(y), dtype=bool)
+        for i in np.flatnonzero(~sp.missing):
+            truth, prediction = convert(y[i]), convert(sp.values[i])
+            try:
+                value = measure.fn(truth, prediction)
+            except MeasurementUnavailable:
+                continue
+            values[i], ok[i] = float(value), True
+        arrays.append((values, ok))
+    return _item_stat(arrays, np.arange(len(y)), measure.missing_value)
+
+
+def _update_null_summary(fields, row, null, plan):
+    """Fill the shared summary fields from a completed permutation distribution."""
+    fields.update(null_summary(null))
+    fields.update(
+        null_unit=plan.unit, n_permutations=plan.n_permutations, exact=plan.exact,
+        p_value=p_value(row["value"], null),
+        min_attainable_p=compute_min_attainable_p(row["value"], null, exact=plan.exact),
+        null_note=plan.note,
+    )
+
+
 def _summary_null_fields(table, pred, row, split, plan, plan_error, n_permutations):
-    """Compute the primary null from live refits or saved kNN neighbors."""
+    """Compute the primary null from refits or fixed predictions."""
     design = split.design
     scored = _scored_positions(split)
     predict = holdout_knn_predict if split.kind == "holdout" else knn_predict
@@ -737,14 +781,26 @@ def _summary_null_fields(table, pred, row, split, plan, plan_error, n_permutatio
     ))
     if not row["primary"]:
         return fields
+    measure = table.measures[row["measure"]]
     if n_permutations == 0:
         fields["null_note"] = "null_off"
+    elif measure.level == "item" and measure.fn is None:
+        fields["null_note"] = "null unavailable: item values come from an external scorer"
+    elif measure.level == "item" and table.tasks[row["target"]].kind == "object":
+        fields["null_note"] = "null unavailable: no permutation plan for object truths in v0.1"
     elif plan_error is not None:
         fields["null_note"] = f"null unavailable: {plan_error}"
+    elif (row["status"] == "ok" and plan is not None
+          and row["null_kind"] == "fixed_predictions"):
+        try:
+            null = np.empty(plan.n_permutations, dtype=np.float64)
+            for j in range(plan.n_permutations):
+                null[j] = _fixed_prediction_statistic(measure, pred, plan.values[j], design.kind)
+        except MeasurementUnavailable as exc:
+            fields["null_note"] = f"null unavailable: {exc}"
+        else:
+            _update_null_summary(fields, row, null, plan)
     elif row["status"] == "ok" and plan is not None:
-        if row["null_kind"] == "fixed_predictions":
-            raise NotImplementedError("the fixed_predictions null comes in G5c3")
-        measure = table.measures[row["measure"]]
         producer = table.producers.get(pred.model)
         try:
             null = np.empty(plan.n_permutations, dtype=np.float64)
@@ -758,13 +814,7 @@ def _summary_null_fields(table, pred, row, split, plan, plan_error, n_permutatio
         except MeasurementUnavailable as exc:
             fields["null_note"] = f"null unavailable: {exc}"
         else:
-            fields.update(null_summary(null))
-            fields.update(
-                null_unit=plan.unit, n_permutations=plan.n_permutations, exact=plan.exact,
-                p_value=p_value(row["value"], null),
-                min_attainable_p=compute_min_attainable_p(row["value"], null, exact=plan.exact),
-                null_note=plan.note,
-            )
+            _update_null_summary(fields, row, null, plan)
     return fields
 
 
@@ -818,7 +868,7 @@ def _summary_comparisons(table, rows, stats_by_cell, requested, n_boot):
 def summarize(table, *, primary, n_boot=1000, n_permutations=99, alpha=0.05, margin=0.05,
               by_stratum=True, comparisons=("post_minus_pre", "model_minus_baseline",
                                             "model_minus_model"), baseline=None) -> BenchmarkResult:
-    """Summarize a score table with shared resampling and refit nulls.
+    """Summarize a score table with shared resampling and refit or fixed prediction nulls.
 
     Args:
         table: Score table containing predictions and split designs.
@@ -837,7 +887,6 @@ def summarize(table, *, primary, n_boot=1000, n_permutations=99, alpha=0.05, mar
     Raises:
         TypeError: Primary or comparison arguments have invalid types.
         ValueError: Statistics, split, protocol, measure, or baseline is invalid.
-        NotImplementedError: Requested statistics belong to a later implementation group.
     """
     n_boot, n_permutations, alpha, margin = check_statistics_arguments(
         n_boot, n_permutations, alpha, margin,
@@ -911,14 +960,26 @@ def summarize(table, *, primary, n_boot=1000, n_permutations=99, alpha=0.05, mar
         split = table.splits[task.name]
         design = split.design
         pred = table.predictions[task.name, row["producer"]]
-        row["null_kind"] = _null_kind(table, pred) if row["primary"] else None
+        measure = table.measures[row["measure"]]
+        external_items = measure.level == "item" and measure.fn is None
+        row["null_kind"] = (
+            _null_kind(table, pred) if row["primary"] and not external_items else None
+        )
         if row["null_kind"] == "fixed_predictions":
             plan, plan_error = fixed_plans[task.name], fixed_plan_errors[task.name]
-        else:
+        elif row["null_kind"] == "refit":
             plan, plan_error = plans[task.name], plan_errors[task.name]
+        else:
+            plan = plan_error = None
         row.update(_summary_null_fields(
             table, pred, row, split, plan, plan_error, n_permutations,
         ))
+        if (row["primary"] and pred.meta.get("row_fields", {}).get("fit_scope") == "external"
+                and pred.meta.get("training_cutoff") is None and split.training_cutoff is None):
+            cutoff_note = (
+                "external model without a training cutoff: it may have seen the evaluated items"
+            )
+            row["note"] = f"{row['note']}; {cutoff_note}" if row["note"] else cutoff_note
         row["decision"] = decide(
             primary=row["primary"], role=task.role,
             descriptive=bool(row["target_seen_by_pipeline"]) or task.source == "derived",
@@ -963,7 +1024,7 @@ def build_summary_manifest(table, *, arguments, plans, protocol) -> dict:
     for pred in table.predictions.values():
         producers.setdefault(pred.model, {
             "name": pred.model, "stage": pred.meta["stage"],
-            "fingerprint": pred.meta["fingerprint"], "meta": pred.meta,
+            "fingerprint": pred.meta.get("fingerprint"), "meta": pred.meta,
         })
     tasks = []
     for task in table.tasks.values():
