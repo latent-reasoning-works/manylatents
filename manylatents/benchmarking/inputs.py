@@ -12,11 +12,14 @@ import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from numbers import Integral
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
+
+if TYPE_CHECKING:
+    from manylatents.benchmarking.tasks import Task
 
 STAGES = ("pre", "post")
 FIT_SCOPES = ("all_rows", "train_rows", "unknown")
@@ -149,6 +152,45 @@ class Representation:
         return self.target_seen_by_pipeline is True or target_name in self.target_seen_by_pipeline
 
 
+def _normalize_values(raw_values: Any, kind: str, prefix: str) -> np.ndarray:
+    """Normalize target values with the supplied error prefix."""
+    try:
+        raw = np.asarray(raw_values, dtype=object)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(prefix + "values must be a non-empty 1-D array") from exc
+    if raw.ndim != 1 or raw.size == 0:
+        raise ValueError(prefix + "values must be a non-empty 1-D array")
+    if kind == "categorical":
+        values = np.array([None if _is_missing(v) else str(v) for v in raw], dtype=object)
+    else:
+        try:
+            values = np.array(
+                [np.nan if _is_missing(v) else float(v) for v in raw], dtype=np.float64
+            )
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(prefix + "is continuous but has non-numeric values") from exc
+        if np.isinf(values).any():
+            raise ValueError(prefix + "has infinite values")
+
+    return values
+
+
+def _normalize_groups(raw_groups: Any, n_rows: int, prefix: str) -> np.ndarray | None:
+    """Normalize group identifiers with the supplied error prefix."""
+    groups = None
+    if raw_groups is not None:
+        try:
+            groups = np.asarray(raw_groups, dtype=object)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(prefix + "groups must have one id per row") from exc
+        if groups.ndim != 1 or len(groups) != n_rows:
+            raise ValueError(prefix + "groups must have one id per row")
+        if any(_is_missing(v) for v in groups):
+            raise ValueError(prefix + "groups contain missing ids")
+        groups = np.array([str(v) for v in groups], dtype=object)
+    return groups
+
+
 @dataclass(frozen=True, eq=False)
 class Target:
     """One target: n values, a kind, a role, a source and optional group ids."""
@@ -171,35 +213,8 @@ class Target:
             value = getattr(self, label)
             if not isinstance(value, str) or value not in allowed:
                 raise ValueError(prefix + f"{label} must be one of {allowed}")
-        try:
-            raw = np.asarray(self.values, dtype=object)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(prefix + "values must be a non-empty 1-D array") from exc
-        if raw.ndim != 1 or raw.size == 0:
-            raise ValueError(prefix + "values must be a non-empty 1-D array")
-        if self.kind == "categorical":
-            values = np.array([None if _is_missing(v) else str(v) for v in raw], dtype=object)
-        else:
-            try:
-                values = np.array(
-                    [np.nan if _is_missing(v) else float(v) for v in raw], dtype=np.float64
-                )
-            except (TypeError, ValueError, OverflowError) as exc:
-                raise ValueError(prefix + "is continuous but has non-numeric values") from exc
-            if np.isinf(values).any():
-                raise ValueError(prefix + "has infinite values")
-
-        groups = None
-        if self.groups is not None:
-            try:
-                groups = np.asarray(self.groups, dtype=object)
-            except (TypeError, ValueError) as exc:
-                raise ValueError(prefix + "groups must have one id per row") from exc
-            if groups.ndim != 1 or len(groups) != len(raw):
-                raise ValueError(prefix + "groups must have one id per row")
-            if any(_is_missing(v) for v in groups):
-                raise ValueError(prefix + "groups contain missing ids")
-            groups = np.array([str(v) for v in groups], dtype=object)
+        values = _normalize_values(self.values, self.kind, prefix)
+        groups = _normalize_groups(self.groups, len(values), prefix)
         object.__setattr__(self, "values", values)
         object.__setattr__(self, "groups", groups)
 
@@ -214,9 +229,21 @@ class Target:
             return np.array([v is None for v in self.values], dtype=bool)
         return np.isnan(self.values)
 
-    def as_task(self, item_ids=None):
-        """This target as a row-aligned task (G2 of the benchmarking plan; a stub until then)."""
-        raise NotImplementedError("Target.as_task comes in G2")
+    def as_task(self, item_ids: Any = None) -> Task:
+        """Return this target as a row-aligned task.
+
+        Args:
+            item_ids: Identifiers in row order, or None to use string row numbers.
+
+        Returns:
+            A task containing this target's values and groups in row order.
+        """
+        from manylatents.benchmarking.tasks import Task, row_item_ids
+
+        return Task(
+            self.name, item_ids if item_ids is not None else row_item_ids(self.n_rows),
+            self.values, self.kind, self.role, self.source, self.groups,
+        )
 
 
 def check_inputs(representations: Sequence[Representation], targets: Sequence[Target]) -> int:
