@@ -43,11 +43,11 @@ clearly past that while it is built, stop at a commit boundary and report.
 
 Shared rules:
 
-- Work only in `/Users/cmvcordova/code/lrw/manylatents-evals-layers`, branch `feat/evals-layers`. Do not touch any other
+- Work only in this worktree, branch `feat/evals-layers`. Do not touch any other
   worktree.
 - The env `.venv` is ready. Run Python as `.venv/bin/python`. Never pip, never `uv pip install`, never `uv add`. Do not
   change `pyproject.toml` dependencies, `uv.lock` or any pin.
-- Test command base: `cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest`. Each brief
+- Test command base, from the repository root: `.venv/bin/python -m pytest`. Each brief
   names its own files first, then `tests/benchmarking -q`.
 - Package code under `manylatents/benchmarking/` imports only the standard library, numpy, scipy, pandas,
   scikit-learn and `manylatents.utils.exceptions`. It never imports torch, lightning, hydra, `manylatents.metrics`,
@@ -265,7 +265,7 @@ from tests.evals.conftest import make_blobs, make_grouped_classes  # noqa: E402
 Run it from the repository root:
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python tests/evals/golden/make_golden.py
+.venv/bin/python tests/evals/golden/make_golden.py
 ```
 
 It builds five fixtures and writes their outputs to the JSON file. The JSON key of a fixture is its name in the table.
@@ -343,7 +343,7 @@ Run `make_golden.py` once, then the test. Commit the script, the JSON and the te
   remove the two folders:
 
   ```
-  cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && rm -rf manylatents/evals tests/evals
+  rm -rf manylatents/evals tests/evals
   ```
 
   If it lists anything else, stop and report.
@@ -370,13 +370,13 @@ The module builds the old names by concatenation, so that its own source does no
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+.venv/bin/python -m pytest tests/benchmarking -q
 ```
 
 Then the evaluate tests of the rest of the suite, to see that nothing else imported the old name:
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/test_evaluate_metrics.py tests/test_docs_coverage.py -q
+.venv/bin/python -m pytest tests/test_evaluate_metrics.py tests/test_docs_coverage.py -q
 ```
 
 Expected: 206 tests of the branch plus the new golden, layout and re-export tests, all green.
@@ -522,8 +522,8 @@ plan with no assignments, as for `make_splits`.
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_tasks.py tests/benchmarking/test_splits.py tests/benchmarking/test_splits_folds.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+.venv/bin/python -m pytest tests/benchmarking/test_tasks.py tests/benchmarking/test_splits.py tests/benchmarking/test_splits_folds.py -q
+.venv/bin/python -m pytest tests/benchmarking -q
 ```
 
 ### Mutations
@@ -708,8 +708,8 @@ class Predictions:
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_readers.py tests/benchmarking/test_producers.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+.venv/bin/python -m pytest tests/benchmarking/test_readers.py tests/benchmarking/test_producers.py -q
+.venv/bin/python -m pytest tests/benchmarking -q
 ```
 
 ### Mutations
@@ -790,8 +790,8 @@ train item ids and `n_neighbors`. No array values.
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_probes.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+.venv/bin/python -m pytest tests/benchmarking/test_probes.py -q
+.venv/bin/python -m pytest tests/benchmarking -q
 ```
 
 ### Mutations
@@ -868,8 +868,8 @@ class Measure:
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_measures.py tests/benchmarking/test_prediction_path.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+.venv/bin/python -m pytest tests/benchmarking/test_measures.py tests/benchmarking/test_prediction_path.py -q
+.venv/bin/python -m pytest tests/benchmarking -q
 ```
 
 ### Mutations
@@ -950,8 +950,8 @@ its `protocol_id`. G4b2 writes and reads it.
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_scores.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+.venv/bin/python -m pytest tests/benchmarking/test_scores.py -q
+.venv/bin/python -m pytest tests/benchmarking -q
 ```
 
 ### Mutations
@@ -1018,8 +1018,8 @@ The docs say that `write` writes truths.
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_scores_files.py tests/benchmarking/test_scores.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+.venv/bin/python -m pytest tests/benchmarking/test_scores_files.py tests/benchmarking/test_scores.py -q
+.venv/bin/python -m pytest tests/benchmarking -q
 ```
 
 ### Mutations
@@ -1116,8 +1116,8 @@ class LoadedBenchmark:
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_sources.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+.venv/bin/python -m pytest tests/benchmarking/test_sources.py -q
+.venv/bin/python -m pytest tests/benchmarking -q
 ```
 
 ### Mutations
@@ -1176,8 +1176,8 @@ rows and None elsewhere; and that each comparison has `stratum == "all"` and the
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_golden.py tests/benchmarking/test_run.py tests/benchmarking/test_result.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+.venv/bin/python -m pytest tests/benchmarking/test_golden.py tests/benchmarking/test_run.py tests/benchmarking/test_result.py -q
+.venv/bin/python -m pytest tests/benchmarking -q
 ```
 
 ### Mutations
@@ -1265,8 +1265,8 @@ Row fields:
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_stats.py tests/benchmarking/test_golden.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+.venv/bin/python -m pytest tests/benchmarking/test_stats.py tests/benchmarking/test_golden.py -q
+.venv/bin/python -m pytest tests/benchmarking -q
 ```
 
 ### Mutations
@@ -1369,8 +1369,8 @@ and `protocol_id`. `run_benchmark` keeps `build_manifest` and reuses these `task
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_stats.py tests/benchmarking/test_golden.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+.venv/bin/python -m pytest tests/benchmarking/test_stats.py tests/benchmarking/test_golden.py -q
+.venv/bin/python -m pytest tests/benchmarking -q
 ```
 
 ### Mutations
@@ -1437,8 +1437,8 @@ The counts of the scored items:
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_stats_draws.py tests/benchmarking/test_stats.py tests/benchmarking/test_golden.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+.venv/bin/python -m pytest tests/benchmarking/test_stats_draws.py tests/benchmarking/test_stats.py tests/benchmarking/test_golden.py -q
+.venv/bin/python -m pytest tests/benchmarking -q
 ```
 
 ### Mutations
@@ -1504,8 +1504,8 @@ They pass `n_permutations=0`.
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_stats_strata.py tests/benchmarking/test_stats.py tests/benchmarking/test_golden.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+.venv/bin/python -m pytest tests/benchmarking/test_stats_strata.py tests/benchmarking/test_stats.py tests/benchmarking/test_golden.py -q
+.venv/bin/python -m pytest tests/benchmarking -q
 ```
 
 ### Mutations
@@ -1570,8 +1570,8 @@ measures. The null statistic for permutation `j`:
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_stats_null.py tests/benchmarking/test_stats_strata.py tests/benchmarking/test_stats.py tests/benchmarking/test_golden.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+.venv/bin/python -m pytest tests/benchmarking/test_stats_null.py tests/benchmarking/test_stats_strata.py tests/benchmarking/test_stats.py tests/benchmarking/test_golden.py -q
+.venv/bin/python -m pytest tests/benchmarking -q
 ```
 
 ### Mutations
@@ -1647,8 +1647,8 @@ In this order, each only when its kind is in `comparisons`:
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_stats_compare.py tests/benchmarking/test_stats.py tests/benchmarking/test_golden.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+.venv/bin/python -m pytest tests/benchmarking/test_stats_compare.py tests/benchmarking/test_stats.py tests/benchmarking/test_golden.py -q
+.venv/bin/python -m pytest tests/benchmarking -q
 ```
 
 ### Mutations
@@ -1728,8 +1728,8 @@ If any golden field differs, stop and report. Do not change the golden file.
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_golden.py tests/benchmarking/test_run.py tests/benchmarking/test_run_outputs.py tests/benchmarking/test_evaluate_targets.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking tests/test_evaluate_metrics.py -q
+.venv/bin/python -m pytest tests/benchmarking/test_golden.py tests/benchmarking/test_run.py tests/benchmarking/test_run_outputs.py tests/benchmarking/test_evaluate_targets.py -q
+.venv/bin/python -m pytest tests/benchmarking tests/test_evaluate_metrics.py -q
 ```
 
 ### Mutations
@@ -1801,8 +1801,8 @@ class Suite:
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_suite.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+.venv/bin/python -m pytest tests/benchmarking/test_suite.py -q
+.venv/bin/python -m pytest tests/benchmarking -q
 ```
 
 ### Mutations
@@ -1864,8 +1864,8 @@ Update `test_unknown_benchmark_key_names_it_and_the_allowed_keys` for the eleven
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_evaluate_layers.py tests/benchmarking/test_evaluate_targets.py tests/benchmarking/test_golden.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking tests/test_evaluate_metrics.py -q
+.venv/bin/python -m pytest tests/benchmarking/test_evaluate_layers.py tests/benchmarking/test_evaluate_targets.py tests/benchmarking/test_golden.py -q
+.venv/bin/python -m pytest tests/benchmarking tests/test_evaluate_metrics.py -q
 ```
 
 ### Mutations
@@ -1939,8 +1939,8 @@ An `api.run` call can run a benchmark the same way that `evaluate(targets=, benc
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_wiring.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking tests/test_evaluate_metrics.py tests/test_api_resolution.py tests/test_full_api_integration.py -q
+.venv/bin/python -m pytest tests/benchmarking/test_wiring.py -q
+.venv/bin/python -m pytest tests/benchmarking tests/test_evaluate_metrics.py tests/test_api_resolution.py tests/test_full_api_integration.py -q
 ```
 
 ### Mutations
@@ -2006,8 +2006,8 @@ algorithm="noop", ...)` call. If it takes more than 5 s, use `mds` and say so in
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_wiring.py tests/benchmarking/test_multirun.py tests/test_config_composition.py -q
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking tests/test_evaluate_metrics.py tests/test_api_resolution.py tests/test_full_api_integration.py -q
+.venv/bin/python -m pytest tests/benchmarking/test_wiring.py tests/benchmarking/test_multirun.py tests/test_config_composition.py -q
+.venv/bin/python -m pytest tests/benchmarking tests/test_evaluate_metrics.py tests/test_api_resolution.py tests/test_full_api_integration.py -q
 ```
 
 ### Mutations
@@ -2089,11 +2089,11 @@ not confirmed.
 ### Checks
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_import.py tests/test_docs_coverage.py -q
+.venv/bin/python -m pytest tests/benchmarking/test_import.py tests/test_docs_coverage.py -q
 ```
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking tests/test_evaluate_metrics.py tests/test_config_composition.py -q
+.venv/bin/python -m pytest tests/benchmarking tests/test_evaluate_metrics.py tests/test_config_composition.py -q
 ```
 
 Then run the guide's quick start in a Python session and check that the printed table equals the guide's text.
