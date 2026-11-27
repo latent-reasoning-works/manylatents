@@ -87,7 +87,7 @@ When tagging a release:
 
 Use the `lrw-comms:release-notes` skill (the LRW plugin): it holds the voice, the `*` / `-` block, the
 sources rule and the checks. In short: one `.plan` note per release in `docs/notes/`, first person, signed
-`— César`; add to `docs/notes/unreleased.md` as PRs merge; this repo is public, so a note never names a
+`— césar miguel`; add to `docs/notes/unreleased.md` as PRs merge; this repo is public, so a note never names a
 private downstream consumer.
 
 ## Pre-push checklist
