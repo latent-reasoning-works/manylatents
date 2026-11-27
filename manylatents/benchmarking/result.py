@@ -198,6 +198,46 @@ def _versions() -> dict:
     }
 
 
+_THREAD_VARS = ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS")
+
+
+def _provenance() -> dict:
+    """Return when, from which code and lock, and on what machine a benchmark ran.
+
+    These fields do not enter the benchmark id: two runs of one benchmark share the id and
+    differ here. A judge reads ``run_at`` and ``code_commit`` to check that a question was
+    registered before the run.
+    """
+    import datetime as _dt
+    import subprocess
+
+    root = Path(manylatents.__file__).resolve().parent.parent
+    commit = dirty = None
+    try:
+        commit = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True,
+                                text=True, timeout=5, check=True).stdout.strip() or None
+        status = subprocess.run(["git", "-C", str(root), "status", "--porcelain",
+                                 "--untracked-files=no"], capture_output=True, text=True,
+                                timeout=5, check=True).stdout
+        dirty = bool(status.strip())
+    except (OSError, subprocess.SubprocessError):
+        commit = dirty = None
+    lock = root / "uv.lock"
+    return {
+        "run_at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+        "code_commit": commit,
+        "code_dirty": dirty,
+        "lock_sha256": hashlib.sha256(lock.read_bytes()).hexdigest() if lock.is_file() else None,
+        "hardware": {
+            "machine": platform.machine(),
+            "system": platform.system(),
+            "processor": platform.processor(),
+            "cpu_count": os.cpu_count(),
+            "threads": {name: os.environ.get(name) for name in _THREAD_VARS},
+        },
+    }
+
+
 def build_manifest(*, arguments: dict, representations: Sequence[Representation],
                    targets: Sequence[dict], subsample: dict | None) -> dict:
     """Build a manifest with versions and a stable benchmark identifier.
@@ -221,6 +261,7 @@ def build_manifest(*, arguments: dict, representations: Sequence[Representation]
         "module_version": MODULE_VERSION,
         "anonymized": False,
         "versions": _versions(),
+        "provenance": _provenance(),
         "arguments": _plain(arguments),
         "representations": [
             {

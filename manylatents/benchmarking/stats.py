@@ -42,6 +42,7 @@ from manylatents.benchmarking.result import (
     ROW_SCHEMA,
     BenchmarkResult,
     _plain,
+    _provenance,
     _versions,
     cell_id,
     pair_id,
@@ -1079,7 +1080,7 @@ def build_summary_manifest(table, *, arguments, plans, protocol) -> dict:
         "schemas": {"row": ROW_SCHEMA, "comparison": COMPARISON_SCHEMA,
                     "manifest": MANIFEST_SCHEMA, "score": SCORE_SCHEMA},
         "benchmark_id": None, "module_version": MODULE_VERSION, "anonymized": False,
-        "versions": _versions(), "arguments": arguments, "tasks": tasks,
+        "versions": _versions(), "provenance": _provenance(), "arguments": arguments, "tasks": tasks,
         "producers": list(producers.values()), "protocol_id": protocol,
     })
     keys = ("module_version", "arguments", "tasks", "producers", "protocol_id")

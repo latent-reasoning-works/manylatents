@@ -39,7 +39,7 @@ MANIFEST_KEYS_ADDED = {"protocol_id"}                             # G6a
 
 ROW_KEYS_UNRECORDED = {"seconds", "module_version"}
 COMPARISON_KEYS_UNRECORDED = {"module_version"}
-MANIFEST_KEYS_UNRECORDED = {"versions", "module_version"}
+MANIFEST_KEYS_UNRECORDED = {"versions", "provenance", "module_version"}
 # Built by concatenation, so that the rename of the package does not rewrite these names.
 PACKAGE_NAMES = ("manylatents." + "evals", "manylatents." + "benchmarking")
 

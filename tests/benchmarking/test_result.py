@@ -47,7 +47,7 @@ interval_note split_id module_version
 producer_a producer_b stratum
 """.split()
 
-MANIFEST_KEYS = {"schemas", "benchmark_id", "module_version", "anonymized", "versions",
+MANIFEST_KEYS = {"schemas", "benchmark_id", "module_version", "anonymized", "versions", "provenance",
                  "arguments", "representations", "targets", "subsample"}
 TARGET_KEYS = ("name", "kind", "role", "source", "groups", "status", "note", "n_rows",
                "n_missing", "removed_classes", "n_rows_rare", "n_groups", "n_classes",
