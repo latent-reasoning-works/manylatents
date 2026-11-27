@@ -47,7 +47,8 @@ def test_fold_kinds_draws_are_unchanged():
     assert (fixed.unit, fixed.exact) == (refit.unit, refit.exact)
 
 
-def _grouped_holdout(n_groups=9, per_group=20, test_groups=4, role="signal", seed=0):
+def _grouped_holdout(n_groups=9, per_group=20, test_groups=4, role="signal", seed=0,
+                     last=False):
     rng = np.random.default_rng(seed)
     group_of_row = np.repeat(np.arange(n_groups), per_group)
     n = group_of_row.size
@@ -56,7 +57,9 @@ def _grouped_holdout(n_groups=9, per_group=20, test_groups=4, role="signal", see
     task = Task("y", [f"i{i}" for i in range(n)],
                 np.array(["a", "b", "c"], dtype=object)[codes], "categorical", role=role,
                 groups=[f"g{g}" for g in group_of_row])
-    test = [f"i{i}" for i in range(n) if group_of_row[i] < test_groups]
+    first = n_groups - test_groups if last else 0
+    test = [f"i{i}" for i in range(n)
+            if first <= group_of_row[i] < first + test_groups]
     return X, task, holdout_split(task, test)
 
 
@@ -66,7 +69,10 @@ def _knn_table(X, task, split):
 
 
 def test_grouped_holdout_draws_use_scored_items(monkeypatch):
-    X, task, split = _grouped_holdout()
+    # The test groups are the last 4 of 9, so their kept-row codes are 5..8, not 0..3.
+    X, task, split = _grouped_holdout(last=True)
+    scored = split.scored_positions(0)
+    assert sorted(np.unique(split.design.groups[scored])) == [5, 6, 7, 8]
     calls = []
 
     def spy(n_rows, group_codes, n_boot, rng):

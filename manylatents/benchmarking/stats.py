@@ -23,7 +23,7 @@ from manylatents.benchmarking.null import (
     p_value,
     plan_permutations,
 )
-from manylatents.benchmarking.readers import knn_predict, reader_params
+from manylatents.benchmarking.readers import holdout_knn_predict, knn_predict, reader_params
 from manylatents.benchmarking.resample import (
     draw_bootstrap,
     interval_note,
@@ -46,7 +46,6 @@ from manylatents.benchmarking.result import (
     pair_id,
 )
 from manylatents.benchmarking.scores import SCORE_SCHEMA
-from manylatents.benchmarking.splits import FOLD_KINDS
 from manylatents.utils.exceptions import MeasurementUnavailable
 
 
@@ -469,6 +468,16 @@ class Primary:
         return True
 
 
+def _regroup(groups):
+    """Re-encode group codes to 0..G-1, or return None without groups."""
+    return None if groups is None else np.unique(groups, return_inverse=True)[1].astype(np.int64)
+
+
+def _scored_positions(split):
+    """Return scored positions in kept rows, or None for an unavailable design."""
+    return split.scored_positions(split.seeds[0]) if split.design.unavailable is None else None
+
+
 def _value_rows(table, *, primary, n_boot, alpha, margin) -> list[tuple[dict, np.ndarray | None]]:
     """Build values and intervals in task, producer, and measure order.
 
@@ -489,10 +498,16 @@ def _value_rows(table, *, primary, n_boot, alpha, margin) -> list[tuple[dict, np
     for task in table.tasks.values():
         split = table.splits[task.name]
         design, seeds = split.design, split.seeds
+        scored = _scored_positions(split)
+        y_scored = design.y[scored] if design.y is not None and scored is not None else None
+        groups = _regroup(design.groups[scored]) if (
+            design.groups is not None and scored is not None
+        ) else None
+        n_groups = len(np.unique(groups)) if groups is not None else design.n_groups
         boot = None
         if n_boot > 0 and design.unavailable is None:
             boot = draw_bootstrap(
-                design.n_rows, design.groups, n_boot, rng_for(seeds[0], task.name, 0),
+                len(scored), groups, n_boot, rng_for(seeds[0], task.name, 0),
             )
         for (task_name, _), pred in table.predictions.items():
             if task_name != task.name:
@@ -513,13 +528,13 @@ def _value_rows(table, *, primary, n_boot, alpha, margin) -> list[tuple[dict, np
                 if status == "ok" and missing:
                     status, note = "unavailable", f"no prediction for {len(missing)} items"
                 value = ci_low = ci_high = se = stats = None
-                interval_parts = [interval_note(design.n_groups), resample_note(n_boot)]
+                interval_parts = [interval_note(n_groups), resample_note(n_boot)]
                 if n_boot == 0:
                     interval_parts.append("interval_off")
                 if status == "ok":
                     try:
                         value = float(np.mean([
-                            measure.fn(design.y, sp.values) for sp in pred.per_seed
+                            measure.fn(y_scored, sp.values) for sp in pred.per_seed
                         ]))
                     except MeasurementUnavailable as exc:
                         status, note = "unavailable", str(exc)
@@ -536,7 +551,7 @@ def _value_rows(table, *, primary, n_boot, alpha, margin) -> list[tuple[dict, np
                         if boot is not None:
                             try:
                                 stats = resampled(
-                                    lambda idx, fn=measure.fn, y=design.y,
+                                    lambda idx, fn=measure.fn, y=y_scored,
                                     per_seed=pred.per_seed: float(np.mean([
                                         fn(y[idx], sp.values[idx]) for sp in per_seed
                                     ])), boot,
@@ -545,7 +560,7 @@ def _value_rows(table, *, primary, n_boot, alpha, margin) -> list[tuple[dict, np
                             except MeasurementUnavailable as exc:
                                 ci_low = ci_high = se = stats = None
                                 interval_parts.append(f"unavailable: {exc}")
-                chance = measure.chance(design.y) if design.unavailable is None else None
+                chance = measure.chance(y_scored) if design.unavailable is None else None
                 marked = primary.marks(kind=task.kind, measure=measure.name,
                                        model=pred.model, reader=meta.get("reader"))
                 identifier = (cell_id(rf["representation"], task.name, meta["reader"],
@@ -561,7 +576,7 @@ def _value_rows(table, *, primary, n_boot, alpha, margin) -> list[tuple[dict, np
                     higher_is_better=(task.role == "signal") == measure.higher_is_better,
                     status=status, note=note, alpha=alpha if marked else None,
                     margin=margin if marked else None, n_rows=design.n_rows,
-                    n_rows_removed=design.n_rows_removed, n_groups=design.n_groups,
+                    n_rows_removed=design.n_rows_removed, n_groups=n_groups,
                     n_classes=design.n_classes, min_class_count=design.min_class_count,
                     groups_per_class_min=design.groups_per_class_min,
                     unreachable_classes=json.dumps(list(design.unreachable_classes)),
@@ -589,8 +604,11 @@ def _null_kind(table, pred) -> str:
     return "fixed_predictions"
 
 
-def _summary_null_fields(table, pred, row, design, plan, plan_error, n_permutations):
+def _summary_null_fields(table, pred, row, split, plan, plan_error, n_permutations):
     """Compute the primary null from live refits or saved kNN neighbors."""
+    design = split.design
+    scored = _scored_positions(split)
+    predict = holdout_knn_predict if split.kind == "holdout" else knn_predict
     fields = dict.fromkeys((
         "null_mean", "null_sd", "null_quantile", "null_unit", "n_permutations", "exact",
         "p_value", "min_attainable_p", "null_note",
@@ -611,10 +629,10 @@ def _summary_null_fields(table, pred, row, design, plan, plan_error, n_permutati
             for j in range(plan.n_permutations):
                 y = plan.values[j]
                 values = (producer.refit_values(pred, y) if producer is not None else [
-                    knn_predict(sp.fold_result.neighbors, y, design.kind, design.n_classes)
+                    predict(sp.fold_result.neighbors, y, design.kind, design.n_classes)
                     for sp in pred.per_seed
                 ])
-                null[j] = np.mean([measure.fn(y, value) for value in values])
+                null[j] = np.mean([measure.fn(y[scored], value) for value in values])
         except MeasurementUnavailable as exc:
             fields["null_note"] = f"null unavailable: {exc}"
         else:
@@ -740,30 +758,45 @@ def summarize(table, *, primary, n_boot=1000, n_permutations=99, alpha=0.05, mar
         raise NotImplementedError("strata come in G5c2")
     pairs = _value_rows(table, primary=primary, n_boot=n_boot, alpha=alpha, margin=margin)
     plans, plan_errors = {}, {}
+    fixed_plans, fixed_plan_errors = {}, {}
     for task in table.tasks.values():
         split = table.splits[task.name]
         design = split.design
-        plan = plan_error = None
-        if n_permutations > 0 and design.unavailable is None:
-            if split.kind not in FOLD_KINDS:
-                raise NotImplementedError(
-                    "the permutation plans of holdout and external splits come in G5c1"
-                )
+        plan = plan_error = fixed_plan = fixed_plan_error = None
+        if n_permutations > 0 and design.unavailable is None and task.kind != "object":
             try:
                 plan = plan_permutations(
                     design.y, design.groups, n_permutations, rng_for(split.seeds[0], task.name, 1),
                 )
             except MeasurementUnavailable as exc:
                 plan_error = str(exc)
+            if split.kind == "holdout":
+                scored = _scored_positions(split)
+                groups = _regroup(design.groups[scored]) if design.groups is not None else None
+                try:
+                    fixed_plan = plan_permutations(
+                        design.y[scored], groups, n_permutations,
+                        rng_for(split.seeds[0], task.name, 1),
+                    )
+                except MeasurementUnavailable as exc:
+                    fixed_plan_error = str(exc)
+            else:
+                fixed_plan, fixed_plan_error = plan, plan_error
         plans[task.name], plan_errors[task.name] = plan, plan_error
+        fixed_plans[task.name], fixed_plan_errors[task.name] = fixed_plan, fixed_plan_error
     rows = []
     for row, _ in pairs:
         task = table.tasks[row["target"]]
-        design = table.splits[task.name].design
+        split = table.splits[task.name]
+        design = split.design
         pred = table.predictions[task.name, row["producer"]]
         row["null_kind"] = _null_kind(table, pred) if row["primary"] else None
+        if row["null_kind"] == "fixed_predictions":
+            plan, plan_error = fixed_plans[task.name], fixed_plan_errors[task.name]
+        else:
+            plan, plan_error = plans[task.name], plan_errors[task.name]
         row.update(_summary_null_fields(
-            table, pred, row, design, plans[task.name], plan_errors[task.name], n_permutations,
+            table, pred, row, split, plan, plan_error, n_permutations,
         ))
         row["decision"] = decide(
             primary=row["primary"], role=task.role,
@@ -772,7 +805,7 @@ def summarize(table, *, primary, n_boot=1000, n_permutations=99, alpha=0.05, mar
             min_attainable_p=row["min_attainable_p"], ci_high=row["ci_high"],
             null_mean=row["null_mean"], chance=row["chance"],
             n_rows_unreachable=design.n_rows_unreachable,
-            few_groups=interval_note(design.n_groups) is not None,
+            few_groups=interval_note(row["n_groups"]) is not None,
             few_resamples=resample_note(n_boot) is not None, alpha=alpha, margin=margin,
         )
         rows.append({key: val.item() if isinstance(val, np.generic) else val
