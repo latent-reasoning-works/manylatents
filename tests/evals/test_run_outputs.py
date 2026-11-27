@@ -167,6 +167,32 @@ def test_write_round_trip(synth, tmp_path):
         assert "qx7" not in path.read_text()
 
 
+def test_written_integer_fields_parse_as_integers(synth, tmp_path):
+    X, y = synth.blobs(n=300)
+    reps = [Representation("pre", X, stage="pre", meta={"k": 15}),
+            Representation("post", synth.noise(n=300), stage="post")]
+    targets = [Target("y", y, kind="categorical", groups=synth.groups(300, 12)),
+               Target("few", y, kind="categorical", groups=synth.groups(300, 2))]
+    result = run_benchmark(reps, targets, n_boot=50, n_permutations=19)
+    paths = result.write(tmp_path)
+    table = pd.read_csv(paths["results"], dtype=str, keep_default_na=False)
+    integer_fields = ("n_permutations", "n_rows", "n_rows_removed", "n_groups", "n_classes",
+                      "min_class_count", "groups_per_class_min", "n_rows_unreachable", "dim",
+                      "folds", "k")
+    for field in integer_fields:
+        cells = [text for text in table[field] if text != ""]
+        assert cells, field
+        assert all(str(int(text)) == text for text in cells), field
+    primary = table[(table["representation"] == "pre") & (table["target"] == "y")
+                    & (table["primary"] == "True")]
+    assert primary["n_permutations"].tolist() == ["19"]
+    assert primary["n_groups"].tolist() == ["12"]
+    assert set(table.loc[table["target"] == "few", "folds"]) == {""}
+    assert set(table.loc[table["representation"] == "post", "k"]) == {""}
+    comparisons = pd.read_csv(paths["comparisons"], dtype=str, keep_default_na=False)
+    assert set(comparisons["n_boot"]) == {"50"}
+
+
 def test_target_values_never_enter_the_files(synth, tmp_path):
     values = 987654.321 + 1e-4 * np.arange(300)
     result = run_benchmark([Representation("noise", synth.noise(n=300), stage="pre")],

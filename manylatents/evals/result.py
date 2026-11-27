@@ -331,10 +331,12 @@ class BenchmarkResult:
             "manifest": folder / "manifest.json",
         }
         meta_keys = {key for row in rows for key in row if key not in ROW_FIELDS}
-        pd.DataFrame(rows, columns=[*ROW_FIELDS, *sorted(meta_keys)]).to_csv(
+        # dtype=object keeps each value as it is: an int column that holds None would
+        # otherwise become float64 and write 19 as "19.0".
+        pd.DataFrame(rows, columns=[*ROW_FIELDS, *sorted(meta_keys)], dtype=object).to_csv(
             paths["results"], index=False
         )
-        pd.DataFrame(comparisons, columns=list(COMPARISON_FIELDS)).to_csv(
+        pd.DataFrame(comparisons, columns=list(COMPARISON_FIELDS), dtype=object).to_csv(
             paths["comparisons"], index=False
         )
         with open(paths["manifest"], "w", encoding="utf-8") as handle:
