@@ -43,6 +43,8 @@ PUBLIC_NAMES_G5B1 = PUBLIC_NAMES_G4C + ["Primary"]
 PUBLIC_NAMES_G5B2 = PUBLIC_NAMES_G5B1 + ["summarize"]
 # G5d appends merge_scores.
 PUBLIC_NAMES_G5D = PUBLIC_NAMES_G5B2 + ["merge_scores"]
+# G6b appends Suite and run_suite.
+PUBLIC_NAMES_G6B = PUBLIC_NAMES_G5D + ["Suite", "run_suite"]
 
 
 def _loaded_heavy_modules(code):
@@ -65,8 +67,8 @@ def test_a_run_does_not_load_torch():
 def test_public_names():
     import manylatents.benchmarking as evals
 
-    assert evals.__all__ == PUBLIC_NAMES_G5D
-    for name in PUBLIC_NAMES_G5D:
+    assert evals.__all__ == PUBLIC_NAMES_G6B
+    for name in PUBLIC_NAMES_G6B:
         assert hasattr(evals, name)
     assert evals.MODULE_VERSION == "0.1.0"
     assert not hasattr(evals, "__version__")
