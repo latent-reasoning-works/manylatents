@@ -43,6 +43,34 @@ from manylatents.benchmarking.stats import (
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_COMPARISONS = ("post_minus_pre", "reader_minus_baseline")
+ALLOWED_COMPARISONS = ("post_minus_pre", "reader_minus_baseline", "model_minus_model")
+
+
+def _comparisons_argument(comparisons) -> tuple[str, ...]:
+    """Validate comparison names and return them in the allowed order.
+
+    Args:
+        comparisons: Iterable of requested comparison names.
+
+    Returns:
+        Distinct comparison names in the order of ALLOWED_COMPARISONS.
+
+    Raises:
+        ValueError: Comparisons is a string, is not iterable, or contains an unknown name.
+    """
+    allowed = ", ".join(ALLOWED_COMPARISONS)
+    collection_error = f"comparisons must be a collection of names among {allowed}"
+    if isinstance(comparisons, str):
+        raise ValueError(collection_error)
+    try:
+        names = tuple(comparisons)
+    except TypeError as exc:
+        raise ValueError(collection_error) from exc
+    if any(name not in ALLOWED_COMPARISONS for name in names):
+        raise ValueError(f"comparisons must be among {allowed}")
+    return tuple(name for name in ALLOWED_COMPARISONS if name in names)
+
 
 def _arguments(folds, seeds, n_boot, n_permutations, alpha, margin, max_rows):
     """Validate and normalize the numerical arguments.
@@ -90,6 +118,7 @@ def run_benchmark(
     alpha: float = 0.05,
     margin: float = 0.05,
     max_rows: int | None = 50_000,
+    comparisons: Sequence[str] = DEFAULT_COMPARISONS,
 ) -> BenchmarkResult:
     """Benchmark representations with shared folds, bootstrap draws, and permutations.
 
@@ -109,6 +138,8 @@ def run_benchmark(
         alpha: Significance threshold strictly between zero and one.
         margin: Finite nonnegative nuisance margin.
         max_rows: Shared row cap, or None to retain all input rows.
+        comparisons: Names from ALLOWED_COMPARISONS, defaulting to post_minus_pre and
+            reader_minus_baseline. Repeated names are included once in the allowed order.
 
     Returns:
         Ordered score rows, paired comparisons, and the run manifest with its protocol_id.
@@ -120,6 +151,7 @@ def run_benchmark(
     folds, seeds, n_boot, n_permutations, alpha, margin, max_rows = _arguments(
         folds, seeds, n_boot, n_permutations, alpha, margin, max_rows,
     )
+    normalized_comparisons = _comparisons_argument(comparisons)
     specs = resolve_readers(readers)
     n = check_inputs(representations, targets)
     for rep in representations:
@@ -156,7 +188,7 @@ def run_benchmark(
         table,
         primary=Primary({kind: measure for kind, (_, measure) in PRIMARY.items()}, reader="knn"),
         n_boot=n_boot, n_permutations=n_permutations, alpha=alpha, margin=margin,
-        by_stratum=False, comparisons=("post_minus_pre", "reader_minus_baseline"),
+        by_stratum=False, comparisons=normalized_comparisons,
     )
     representation_order = {rep.name: i for i, rep in enumerate(representations)}
     target_order = {target.name: i for i, target in enumerate(targets)}
@@ -177,6 +209,8 @@ def run_benchmark(
         "folds": folds, "seeds": list(seeds), "n_boot": n_boot,
         "n_permutations": n_permutations, "alpha": alpha, "margin": margin, "max_rows": max_rows,
     }
+    if normalized_comparisons != DEFAULT_COMPARISONS:
+        arguments["comparisons"] = list(normalized_comparisons)
     manifest = build_manifest(
         arguments=arguments, representations=original_representations,
         targets=[{key: value for key, value in task.items()
