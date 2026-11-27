@@ -12,6 +12,8 @@ from __future__ import annotations
 import copy as _copy
 import inspect
 import logging
+from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +37,72 @@ def _flatten_metric_result(metric_name: str, raw_result: Any) -> dict[str, Any]:
     if isinstance(raw_result, dict):
         return {f"{metric_name}.{k}": v for k, v in raw_result.items()}
     return {metric_name: raw_result}
+
+
+def _benchmark_options(benchmark):
+    """Validate benchmark keys without filling in omitted defaults."""
+    allowed = ("readers", "folds", "seeds", "n_boot", "n_permutations",
+               "alpha", "margin", "max_rows")
+    if benchmark is None:
+        return {}
+    if not isinstance(benchmark, Mapping):
+        raise TypeError("benchmark must be a Mapping or None")
+    unknown = [key for key in benchmark if key not in allowed]
+    if unknown:
+        raise ValueError(
+            f"Unknown benchmark keys: {unknown!r}; allowed keys: {', '.join(allowed)}"
+        )
+    return dict(benchmark)
+
+
+def _resolve_targets(targets, dataset):
+    """Resolve targets against the original dataset before post-fit sampling."""
+    import torch
+    from manylatents.evals import Target
+
+    if isinstance(targets, str):
+        if targets != "labels":
+            raise ValueError('targets must be a Target, a list/tuple of Targets, or "labels"')
+        get_labels = getattr(dataset, "get_labels", None)
+        labels = get_labels() if callable(get_labels) else None
+        if labels is None:
+            raise ValueError('targets="labels" requires dataset.get_labels() to return labels')
+        if torch.is_tensor(labels):
+            labels = labels.detach().cpu().numpy()
+        return [Target("labels", labels, kind="categorical")]
+    if isinstance(targets, Target):
+        return [targets]
+    if isinstance(targets, (list, tuple)) and all(isinstance(t, Target) for t in targets):
+        return list(targets)
+    raise TypeError('targets must be a Target, a list/tuple of Targets, or "labels"')
+
+
+def _run_targets(embeddings, dataset, targets, options, n_original, indices):
+    """Align target rows and validate representations before running the benchmark."""
+    import torch
+    from manylatents.evals import Representation, run_benchmark
+
+    aligned = []
+    for target in targets:
+        if indices is not None and target.n_rows == n_original:
+            target = replace(
+                target, values=target.values[indices],
+                groups=target.groups[indices] if target.groups is not None else None,
+            )
+        if target.n_rows != len(embeddings):
+            raise ValueError(f"Target {target.name!r} row count differs from embeddings")
+        aligned.append(target)
+
+    representations = [Representation("embedding", embeddings, stage="post")]
+    data = getattr(dataset, "data", None)
+    if data is not None:
+        if torch.is_tensor(data):
+            data = data.detach().cpu().numpy()
+        pre = Representation("data", data, stage="pre")
+        if pre.n_rows != len(embeddings):
+            raise ValueError("Dataset data row count differs from embeddings")
+        representations.append(pre)
+    return run_benchmark(representations, aligned, **options)
 
 
 # ---------------------------------------------------------------------------
@@ -367,25 +435,34 @@ def evaluate(
             sampler objects for post-fit sampling.
         cache_dir: Optional directory for disk-persisted kNN caches.
         cache: Optional shared cache dict. Created internally if None.
-        targets: Not implemented yet. A ``manylatents.evals.Target``, a sequence of
-            them, or ``"labels"``; never forwarded to metrics.
-        benchmark: Not implemented yet. Options for ``run_benchmark``; never
-            forwarded to metrics.
+        targets: A ``manylatents.evals.Target``, a list/tuple of them, or
+            ``"labels"`` from dataset.get_labels(). Adds a benchmark of the
+            embedding and available dataset data; never forwarded to metrics.
+        benchmark: Optional Mapping of run_benchmark options: readers, folds,
+            seeds, n_boot, n_permutations, alpha, margin, max_rows. Requires
+            targets. Omitted keys use defaults; never forwarded to metrics.
         **kwargs: Additional params forwarded to metrics (registry path only).
 
     Returns:
-        Flat dict of metric results.
+        Flat dict of metric results, plus ``"benchmark"`` holding a
+        BenchmarkResult when targets are given. Sampling also aligns targets.
     """
     import torch
 
-    if targets is not None or benchmark is not None:
-        raise NotImplementedError("evaluate() with targets or benchmark is not implemented yet")
+    if benchmark is not None and targets is None:
+        raise ValueError("benchmark requires targets")
+    if targets is not None:
+        options = _benchmark_options(benchmark)
+        targets = _resolve_targets(targets, dataset)
+        n_original = len(embeddings)
 
-    if metrics is None:
+    if metrics is None and targets is None:
         return {}
 
     # Ensure embeddings are numpy
     if torch.is_tensor(embeddings):
+        if targets is not None:
+            embeddings = embeddings.detach()
         embeddings = embeddings.cpu().numpy()
         logger.debug(f"Converted embeddings from tensor to numpy: {embeddings.shape}")
 
@@ -421,7 +498,9 @@ def evaluate(
             if output_name == "embedding":
                 embedding_sample_indices = indices
         # If embedding was sampled, slice dataset to matching indices
-        if embedding_sample_indices is not None and dataset is not None and hasattr(dataset, "data"):
+        if (embedding_sample_indices is not None and dataset is not None
+                and hasattr(dataset, "data")
+                and (targets is None or dataset.data is not None)):
             from manylatents.utils.sampling import _subsample_dataset_metadata
             dataset = _subsample_dataset_metadata(dataset, embedding_sample_indices)
             outputs["dataset"] = dataset.data
@@ -434,10 +513,12 @@ def evaluate(
         log_capabilities(dataset)
 
     # --- Dispatch based on metrics type ---
-    if isinstance(metrics, list):
+    if metrics is None:
+        result = {}
+    elif isinstance(metrics, list):
         # Registry path (programmatic API)
         prewarm_cache(metrics, embeddings, dataset, module, cache=cache)
-        return _evaluate_registry(
+        result = _evaluate_registry(
             embeddings,
             metrics=metrics,
             dataset=dataset,
@@ -451,7 +532,7 @@ def evaluate(
             metrics, embeddings, dataset, module,
             knn_cache_dir=cache_dir, cache=cache, outputs=outputs,
         )
-        return _evaluate_hydra(
+        result = _evaluate_hydra(
             embeddings,
             metrics=metrics,
             outputs=outputs,
@@ -459,6 +540,12 @@ def evaluate(
             module=module,
             cache=cache,
         )
+
+    if targets is not None:
+        result["benchmark"] = _run_targets(
+            embeddings, dataset, targets, options, n_original, embedding_sample_indices,
+        )
+    return result
 
 
 def evaluate_metrics(

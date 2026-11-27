@@ -96,6 +96,41 @@ representation    target  value  ci_low  ci_high  null_mean  p_value         dec
   That construction has 2,000 rows.
 - `result.write(folder)` makes the folder and writes three files.
 
+## evaluate() with targets
+
+Continue the Quick start session:
+
+```python
+from types import SimpleNamespace
+from manylatents.evaluate import evaluate
+from manylatents.evals import Target
+dataset = SimpleNamespace(data=X)
+target = Target("cell_type", cell_type, kind="categorical", groups=donor)
+scores = evaluate(
+    embedding, dataset=dataset, metrics=None, targets=target,
+    benchmark={"folds": 5, "n_boot": 100, "n_permutations": 19},
+)
+result = scores["benchmark"]
+```
+
+- The benchmark receives the embedding first as `"embedding"` with stage `"post"`.
+  If `dataset.data` is available, it follows as `"data"` with stage `"pre"`.
+- `targets` accepts one `Target`, a list or tuple of `Target` objects in order,
+  or exactly `"labels"`. The latter reads `dataset.get_labels()` and creates a
+  categorical signal target named `"labels"`. Missing labels raise `ValueError`.
+  Tensor labels and data are detached and converted to NumPy.
+- `benchmark` accepts `None` or a mapping with only `readers`, `folds`, `seeds`,
+  `n_boot`, `n_permutations`, `alpha`, `margin`, and `max_rows`. Only supplied
+  keys are passed to `run_benchmark`; omitted keys use its defaults. Unknown keys
+  raise `ValueError`. A benchmark mapping, even an empty one, requires targets.
+- The metric dictionary gains only `"benchmark"`, containing the `BenchmarkResult`.
+  With `metrics=None` or `[]`, this is the only key. Neither parameter reaches metrics.
+  Without either parameter, metric behavior and return values are unchanged.
+- Sampling after fitting aligns embeddings and data. Labels come from the original
+  dataset; full-length target values and groups use the same sampled indices.
+  This also applies with `metrics=None`. Invalid target types or row counts raise
+  before `run_benchmark` is called.
+
 ## Inputs
 
 The constructors are `Representation(name, array, stage, fit_scope="unknown", target_seen_by_pipeline=frozenset(), meta={})`

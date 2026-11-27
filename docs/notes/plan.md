@@ -8,6 +8,8 @@ A line with none of these is still open.
 
 ```
 2026-11-27
+* evaluate() takes targets and benchmark; the metric dict gains one key, "benchmark".
+* without targets the registry and hydra paths return the golden values recorded before the change.
 * release notes: docs/notes/, a narrative note per release. .github/release.yml groups github's generated notes.
 * full suite on feat/evals-v0.1: 2054 passed, 43 skipped. the 4 failures and 2 errors are optional packages
   missing from the venv (pyarrow, transformers), not this branch.
