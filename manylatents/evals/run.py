@@ -3,8 +3,8 @@
 The loop checks the arguments, subsamples the rows once, prepares each target once (its kept
 rows, folds, bootstrap and permutation plan), then makes one row per representation, target,
 reader and measure: the pooled out-of-fold value, its interval, the permutation null of the
-primary row, and the decision. It returns the rows and the manifest; the paired comparisons are
-built by ``_comparisons``.
+primary row, and the decision. It returns the rows, paired comparisons built by
+``_comparisons``, and the manifest.
 """
 from __future__ import annotations
 
@@ -47,16 +47,19 @@ from manylatents.evals.readers import (
 from manylatents.evals.resample import (
     draw_bootstrap,
     interval_note,
+    paired_interval,
     percentile_interval,
     resample_note,
     resampled,
 )
 from manylatents.evals.result import (
+    COMPARISON_FIELDS,
     MODULE_VERSION,
     ROW_FIELDS,
     BenchmarkResult,
     build_manifest,
     cell_id,
+    pair_id,
 )
 from manylatents.utils.exceptions import MeasurementUnavailable
 
@@ -317,7 +320,7 @@ def run_benchmark(
         max_rows: Shared row cap, or None to retain all input rows.
 
     Returns:
-        Ordered score rows, an empty comparison list, and the run manifest.
+        Ordered score rows, paired comparisons, and the run manifest.
 
     Raises:
         ValueError: Arguments, metadata keys, or input alignment are invalid.
@@ -424,7 +427,7 @@ def run_benchmark(
 
 
 def _comparisons(rows, stats_by_cell, *, representations, targets, specs, n_boot) -> list[dict]:
-    """Return no comparisons; paired comparisons come in the next build step.
+    """Build post-minus-pre comparisons, then reader-minus-baseline comparisons.
 
     Args:
         rows: Ordered score rows.
@@ -435,6 +438,87 @@ def _comparisons(rows, stats_by_cell, *, representations, targets, specs, n_boot
         n_boot: Requested bootstrap count.
 
     Returns:
-        An empty list until the next build step.
+        All post-minus-pre comparisons followed by all reader-minus-baseline comparisons.
     """
-    return []
+    by_cell = {row["cell_id"]: row for row in rows}
+    pre = [rep for rep in representations if rep.stage == "pre"]
+    post = [rep for rep in representations if rep.stage == "post"]
+    comparisons = []
+    for target in targets:
+        for spec in specs:
+            for measure in measures_for(target.kind):
+                for a in post:
+                    for b in pre:
+                        row_a = by_cell[cell_id(a.name, target.name, spec.name, measure.name)]
+                        row_b = by_cell[cell_id(b.name, target.name, spec.name, measure.name)]
+                        comparisons.append(_comparison(
+                            "post_minus_pre", row_a, row_b, stats_by_cell, n_boot,
+                        ))
+    if any(spec.name == "baseline" for spec in specs):
+        for rep in representations:
+            for target in targets:
+                for spec in specs:
+                    if spec.name == "baseline":
+                        continue
+                    for measure in measures_for(target.kind):
+                        row_a = by_cell[cell_id(rep.name, target.name, spec.name, measure.name)]
+                        row_b = by_cell[cell_id(rep.name, target.name, "baseline", measure.name)]
+                        comparisons.append(_comparison(
+                            "reader_minus_baseline", row_a, row_b, stats_by_cell, n_boot,
+                        ))
+    return comparisons
+
+
+def _comparison(name, row_a, row_b, stats_by_cell, n_boot) -> dict:
+    """Build one ordered comparison with an interval from paired resamples.
+
+    Args:
+        name: Comparison kind.
+        row_a: Score row to subtract from.
+        row_b: Score row to subtract.
+        stats_by_cell: Shared-draw bootstrap statistics keyed by cell identifier.
+        n_boot: Requested bootstrap count.
+
+    Returns:
+        A comparison with plain Python values and fields in schema order.
+    """
+    comparison = dict.fromkeys(COMPARISON_FIELDS)
+    comparison.update(
+        comparison=name, pair_id=pair_id(name, row_a["cell_id"], row_b["cell_id"]),
+        n_boot=int(n_boot), module_version=MODULE_VERSION,
+    )
+    for field in ("target", "target_kind", "target_role", "target_source", "measure",
+                  "primary", "higher_is_better", "split_id"):
+        comparison[field] = row_a[field]
+    for side, row in (("a", row_a), ("b", row_b)):
+        for field in ("cell_id", "representation", "stage", "reader", "value"):
+            comparison[f"{field}_{side}"] = row[field]
+        comparison[f"descriptive_{side}"] = bool(
+            row["target_seen_by_pipeline"] or row["target_source"] == "derived"
+        )
+    ok = row_a["status"] == "ok" and row_b["status"] == "ok"
+    comparison["status"] = "ok" if ok else "unavailable"
+    parts = [interval_note(row_a["n_groups"]), resample_note(n_boot)]
+    if n_boot == 0:
+        parts.append("interval_off")
+    if ok:
+        comparison["difference"] = float(row_a["value"] - row_b["value"])
+        stats_a = stats_by_cell[row_a["cell_id"]]
+        stats_b = stats_by_cell[row_b["cell_id"]]
+        if stats_a is not None and stats_b is not None:
+            comparison["ci_low"], comparison["ci_high"], comparison["se"] = paired_interval(
+                stats_a, stats_b,
+            )
+        if n_boot > 0:
+            if stats_a is None:
+                parts.append("unavailable: no resamples for a")
+            if stats_b is None:
+                parts.append("unavailable: no resamples for b")
+    else:
+        comparison["note"] = "; ".join(
+            f"{side} unavailable: {row['note']}"
+            for side, row in (("a", row_a), ("b", row_b)) if row["status"] != "ok"
+        )
+    comparison["interval_note"] = "; ".join(part for part in parts if part is not None) or None
+    return {key: value.item() if isinstance(value, np.generic) else value
+            for key, value in comparison.items()}

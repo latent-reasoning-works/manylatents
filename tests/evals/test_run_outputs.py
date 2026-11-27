@@ -156,6 +156,7 @@ def test_write_round_trip(synth, tmp_path):
     assert manifest["benchmark_id"] == result.manifest["benchmark_id"]
     entry = manifest["targets"][0]
     assert entry["split_ids"] == {"0": result.rows[0]["split_id"]}
+    assert result.manifest["targets"][0]["split_ids"] == {"0": result.rows[0]["split_id"]}
     assert entry["removed_classes"] == ["klass_qx7_rare"]
     plain_text = "".join(path.read_text() for path in plain.values())
     assert "celltype_qx7" in plain_text
