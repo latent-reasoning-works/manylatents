@@ -8,6 +8,15 @@ A line with none of these is still open.
 
 ```
 2026-11-27
+* manylatents.evals is manylatents.benchmarking: tasks, splits, producers, scores, stats, suite, sources.
+  rows identical to the frozen golden rows (29 checks). 404 benchmarking tests. full suite 2285 pass,
+  the other failures are missing pyarrow and transformers. 2.05 s before and after on the timing script.
+* prediction measures live in manylatents.metrics.prediction; benchmarking imports them.
+* run_benchmark keeps its score table, so multirun jobs merge. write() adds scores/ only on request,
+  never anonymized: the table holds the target values.
+* the manifest records provenance: run time, commit, dirty tree, uv.lock hash, hardware. outside the id.
+  a judge cannot show a question came before the run without it.
+- zero ok items in a stratum count as 0 under a success rule. not now, it changes D7.
 * evaluate() takes targets and benchmark; the metric dict gains one key, "benchmark".
 * without targets the registry and hydra paths return the golden values recorded before the change.
 * release notes: docs/notes/, a narrative note per release. .github/release.yml groups github's generated notes.
