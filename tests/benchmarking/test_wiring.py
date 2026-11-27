@@ -176,7 +176,23 @@ def _compose(overrides):
         return compose(config_name="config", overrides=overrides)
 
 
-def test_main_with_benchmark_default_matches_api_run():
+@pytest.fixture
+def restore_manylatents_logger():
+    """main() calls setup_logging, which sets propagate=False on the manylatents logger.
+
+    Without this, caplog in later test files sees no manylatents records.
+    """
+    import logging
+
+    logger = logging.getLogger("manylatents")
+    saved = (list(logger.handlers), logger.level, logger.propagate)
+    yield
+    logger.handlers[:] = saved[0]
+    logger.setLevel(saved[1])
+    logger.propagate = saved[2]
+
+
+def test_main_with_benchmark_default_matches_api_run(restore_manylatents_logger):
     from manylatents.api import run
     from manylatents.main import main
 
