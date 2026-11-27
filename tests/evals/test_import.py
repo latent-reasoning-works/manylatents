@@ -62,3 +62,26 @@ def test_docs_page_is_in_the_nav():
     page = ROOT / "docs" / "evals.md"
     assert page.is_file()
     assert "run_benchmark" in page.read_text()
+
+
+# Red test of G2 to G6b (the benchmarking plan, section 2.1): the public names after G6b. Each
+# group appends its names; this test passes when G6b is built.
+PUBLIC_NAMES_AFTER_THE_LAYERS = PUBLIC_NAMES + [
+    "Task", "SplitPlan", "make_splits", "holdout_split", "external_split",
+    "Producer", "Predictions", "SeedPredictions", "ReaderProducer", "GivenPredictions",
+    "LinearProbe", "fit_linear_probe", "LoadedProbe", "save_knn_reference",
+    "ScoreTable", "score", "SCORE_SCHEMA", "SCORE_FIELDS",
+    "ExternalMeasure", "ExternalScores", "SuccessRule", "BenchmarkSource", "LoadedBenchmark",
+    "TableSource",
+    "Primary",
+    "summarize",
+    "merge_scores",
+    "Suite", "run_suite"]
+
+
+def test_public_names_after_the_layers():
+    import manylatents.evals as evals
+
+    assert evals.__all__ == PUBLIC_NAMES_AFTER_THE_LAYERS
+    for name in PUBLIC_NAMES_AFTER_THE_LAYERS:
+        assert hasattr(evals, name)

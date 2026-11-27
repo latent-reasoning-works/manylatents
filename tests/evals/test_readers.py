@@ -19,6 +19,9 @@ from manylatents.evals.readers import (
     Predictions,
     ReaderSpec,
     factory_name,
+    fit_predict_holdout,
+    holdout_knn_predict,
+    holdout_neighbors,
     knn_neighbors,
     knn_predict,
     knn_size,
@@ -319,3 +322,85 @@ def test_sparse_input_is_not_densified():
         pred = out_of_fold(ReaderSpec(name), Xs, y, _kfold_vector(120), kind="categorical",
                            seed=0, n_classes=2)
         assert pred.values.shape == (120,)
+
+
+# --------------------------------------------------------------------------------------------
+# Red tests of G3a (the benchmarking plan, section 5): the holdout fit
+# --------------------------------------------------------------------------------------------
+
+
+def _halves(n=300, seed=0):
+    from .conftest import make_blobs
+
+    X, y = make_blobs(n=n, n_classes=3, dim=6, seed=seed)
+    codes = np.unique(y, return_inverse=True)[1].astype(np.int64)
+    fold = np.array([0] * (n // 2) + [1] * (n // 2), dtype=np.int64)
+    return X, codes, fold, np.flatnonzero(fold == 1), np.flatnonzero(fold == 0)
+
+
+@pytest.mark.parametrize("reader", ["knn", "linear"])
+def test_holdout_matches_the_two_fold_fit(reader):
+    X, y, fold, train, test = _halves()
+    spec = ReaderSpec(reader)
+    oof = out_of_fold(spec, X, y, fold, kind="categorical", seed=0, n_classes=3)
+    hold = fit_predict_holdout(spec, X, y, train, test, kind="categorical", seed=0,
+                               n_classes=3)
+    np.testing.assert_array_equal(hold.values, oof.values[fold == 0])
+    assert len(hold.values) == len(test)
+
+
+def test_holdout_knn_predict_equals_a_refit():
+    X, y, _, train, test = _halves()
+    y_perm = np.random.default_rng(1).permutation(y)
+    neighbors = holdout_neighbors(X, train, test)
+    np.testing.assert_array_equal(neighbors.test_rows[0], test)
+    assert neighbors.neighbor_rows[0].shape == (len(test), neighbors.n_neighbors)
+    assert set(np.unique(neighbors.neighbor_rows[0])) <= set(train)
+    refit = fit_predict_holdout(ReaderSpec("knn"), X, y_perm, train, test, kind="categorical",
+                                seed=0, n_classes=3)
+    np.testing.assert_array_equal(holdout_knn_predict(neighbors, y_perm, "categorical", 3),
+                                  refit.values)
+
+
+@pytest.mark.parametrize("reader", ["knn", "linear"])
+def test_holdout_never_reads_test_labels(reader):
+    X, y, _, train, test = _halves()
+    changed = y.copy()
+    changed[test] = (changed[test] + 1) % 3
+    spec = ReaderSpec(reader)
+    a = fit_predict_holdout(spec, X, y, train, test, kind="categorical", seed=0, n_classes=3)
+    b = fit_predict_holdout(spec, X, changed, train, test, kind="categorical", seed=0,
+                            n_classes=3)
+    np.testing.assert_array_equal(a.values, b.values)
+
+
+def _one_iter(kind, seed):
+    return LogisticRegression(max_iter=1)
+
+
+def test_holdout_counters():
+    X, y, _, train, test = _halves()
+    single = y.copy()
+    single[train] = 0
+    linear = fit_predict_holdout(ReaderSpec("linear"), X, single, train, test,
+                                 kind="categorical", seed=0, n_classes=3)
+    assert linear.single_class_folds == 1
+    assert linear.convergence_warning_folds == 0
+    np.testing.assert_array_equal(linear.values, np.zeros(len(test)))
+    spec = ReaderSpec("one_iter", functools.partial(_one_iter))
+    slow = fit_predict_holdout(spec, X, y, train, test, kind="categorical", seed=0,
+                               n_classes=3)
+    assert slow.convergence_warning_folds == 1
+    assert slow.single_class_folds == 0
+
+
+def test_holdout_knn_guards():
+    wide = sp.random(40, 1200, density=0.01, random_state=0, format="csr")
+    train, test = np.arange(20), np.arange(20, 40)
+    with pytest.raises(MeasurementUnavailable, match="more than 1,000 features"):
+        holdout_neighbors(wide, train, test)
+    X = np.random.default_rng(0).normal(size=(10, 3))
+    with pytest.raises(MeasurementUnavailable, match="too few training rows for knn"):
+        holdout_neighbors(X, np.array([0]), np.arange(1, 10))
+    small = holdout_neighbors(X, np.arange(5), np.arange(5, 10))
+    assert small.n_neighbors == 4

@@ -10,12 +10,21 @@ from manylatents.evals.measures import (
     MEASURES,
     PRIMARY,
     Measure,
+    absolute_error,
     balanced_accuracy,
+    chance_none,
+    chance_one_over_k,
+    chance_zero,
+    correct,
+    get_measure,
     is_primary,
+    list_measures,
     macro_f1,
     measures_for,
     r2,
+    register_measure,
     spearman,
+    squared_error,
 )
 from manylatents.utils.exceptions import MeasurementUnavailable
 
@@ -139,3 +148,71 @@ def test_measures_for_kind():
     assert all(isinstance(m, Measure) and m.kind == "continuous" for m in continuous)
     with pytest.raises(ValueError):
         measures_for("ordinal")
+
+
+# --------------------------------------------------------------------------------------------
+# Red tests of G4a (the benchmarking plan, section 7): levels, item measures, the registry
+# --------------------------------------------------------------------------------------------
+
+
+def test_set_measures_keep_their_values():
+    expected = {"balanced_accuracy": (balanced_accuracy, chance_one_over_k, "categorical"),
+                "macro_f1": (macro_f1, chance_none, "categorical"),
+                "spearman": (spearman, chance_zero, "continuous"),
+                "r2": (r2, chance_zero, "continuous")}
+    assert list(MEASURES) == list(expected)
+    for name, (fn, chance, kind) in expected.items():
+        measure = MEASURES[name]
+        assert measure.fn is fn and measure.chance is chance
+        assert measure.level == "set"
+        assert measure.kinds == frozenset({kind})
+        assert measure.kind == kind
+        assert measure.higher_is_better is True
+        assert measure.aggregate is None and measure.missing_value is None
+
+
+def test_item_measures():
+    assert absolute_error(2.0, 3.5) == 1.5
+    assert squared_error(2.0, 3.5) == 2.25
+    assert correct(1, 1) == 1.0
+    assert correct(1, 2) == 0.0
+    for fn, args in ((absolute_error, (np.nan, 1.0)), (squared_error, (1.0, np.inf)),
+                     (absolute_error, (1.0, -np.inf))):
+        with pytest.raises(MeasurementUnavailable):
+            fn(*args)
+    for name, kind, higher in (("absolute_error", "continuous", False),
+                               ("squared_error", "continuous", False),
+                               ("correct", "categorical", True)):
+        measure = get_measure(name)
+        assert measure.level == "item" and measure.aggregate == "mean"
+        assert measure.kinds == frozenset({kind})
+        assert measure.higher_is_better is higher
+
+
+def test_registry():
+    assert get_measure("balanced_accuracy") is MEASURES["balanced_accuracy"]
+    assert get_measure("absolute_error").fn is absolute_error
+    with pytest.raises(KeyError, match="balanced_accuracy"):
+        get_measure("no_such_measure")
+    with pytest.raises((ValueError, KeyError)):
+        register_measure(MEASURES["r2"])
+    assert get_measure("r2") is MEASURES["r2"]
+    names = list_measures()
+    assert names == sorted(names)
+    assert set(names) >= {"balanced_accuracy", "macro_f1", "spearman", "r2", "absolute_error",
+                          "squared_error", "correct"}
+    assert "absolute_error" not in MEASURES
+    assert measures_for("categorical") == (MEASURES["balanced_accuracy"], MEASURES["macro_f1"])
+
+
+def test_measure_checks():
+    with pytest.raises(ValueError):
+        Measure("item_without_aggregate", "item", frozenset({"continuous"}), False,
+                absolute_error, None, aggregate=None)
+    with pytest.raises(ValueError):
+        Measure("set_with_missing", "set", frozenset({"continuous"}), True, r2, chance_zero,
+                missing_value=0.0)
+    both = Measure("both", "item", frozenset({"categorical", "continuous"}), True, None,
+                   aggregate="mean")
+    with pytest.raises(ValueError):
+        both.kind

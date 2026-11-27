@@ -216,3 +216,38 @@ def measures_for(kind: str) -> tuple[Measure, ...]:
 def is_primary(kind: str, reader: str, measure: str) -> bool:
     """True when (reader, measure) is the primary pair of the kind."""
     return PRIMARY.get(kind) == (reader, measure)
+
+
+# Stubs of G4a (the benchmarking plan): item measures and the registry.
+
+ITEM_MEASURES: dict[str, Measure] = {}
+
+
+def absolute_error(truth, prediction) -> float:
+    """``|truth - prediction|`` of one item (G4a)."""
+    raise NotImplementedError("absolute_error comes in G4a")
+
+
+def squared_error(truth, prediction) -> float:
+    """``(truth - prediction) ** 2`` of one item (G4a)."""
+    raise NotImplementedError("squared_error comes in G4a")
+
+
+def correct(truth, prediction) -> float:
+    """1.0 when the codes of one item are equal (G4a)."""
+    raise NotImplementedError("correct comes in G4a")
+
+
+def get_measure(name: str) -> Measure:
+    """A set or item measure by name (G4a)."""
+    raise NotImplementedError("get_measure comes in G4a")
+
+
+def register_measure(measure: Measure) -> None:
+    """Register a measure under a new name (G4a)."""
+    raise NotImplementedError("register_measure comes in G4a")
+
+
+def list_measures() -> list[str]:
+    """The sorted names of the registered measures (G4a)."""
+    raise NotImplementedError("list_measures comes in G4a")

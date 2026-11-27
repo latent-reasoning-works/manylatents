@@ -120,3 +120,26 @@ def test_golden_schemas(live):
         assert result.manifest["schemas"] == {
             "row": ROW_SCHEMA, "comparison": COMPARISON_SCHEMA, "manifest": MANIFEST_SCHEMA,
         }
+
+
+# --------------------------------------------------------------------------------------------
+# Red test of G5a (the benchmarking plan, section 11): the row fields producer, stratum and
+# null_kind, and the comparison fields producer_a, producer_b and stratum.
+# --------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", FIXTURE_NAMES)
+def test_golden_new_fields(live, name):
+    result = live[name]
+    for row in result.rows:
+        assert row["producer"] == f"{row['representation']}/{row['reader']}"
+        assert row["stratum"] == "all"
+        assert row["null_kind"] == ("refit" if row["primary"] else None), row["cell_id"]
+    for comparison in result.comparisons:
+        assert comparison["stratum"] == "all"
+        for side in ("a", "b"):
+            assert comparison[f"producer_{side}"] == (
+                f"{comparison[f'representation_{side}']}/{comparison[f'reader_{side}']}")
+    if name == "unavailable_paths/no_null":
+        off = [row for row in result.rows if row["primary"] and row["null_note"] == "null_off"]
+        assert off and all(row["null_kind"] == "refit" for row in off)

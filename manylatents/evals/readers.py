@@ -389,3 +389,23 @@ def factory_name(factory: ReaderFactory) -> str:
     module = getattr(factory, "__module__", None) or type(factory).__module__
     qualname = getattr(factory, "__qualname__", None) or type(factory).__qualname__
     return f"{module}.{qualname}"
+
+
+# Stubs of G3a (the benchmarking plan): the holdout fit.
+
+
+def holdout_neighbors(X, train, test) -> FoldNeighbors:
+    """The train neighbours of each test row of a holdout (G3a)."""
+    raise NotImplementedError("holdout_neighbors comes in G3a")
+
+
+def holdout_knn_predict(neighbors: FoldNeighbors, y: np.ndarray, kind: str,
+                        n_classes: int | None = None) -> np.ndarray:
+    """Vote or average the fixed neighbours of a holdout (G3a)."""
+    raise NotImplementedError("holdout_knn_predict comes in G3a")
+
+
+def fit_predict_holdout(spec: ReaderSpec, X, y: np.ndarray, train, test, *, kind: str,
+                        seed: int, n_classes: int | None = None) -> Predictions:
+    """Fit the reader on the train rows of a holdout and predict its test rows (G3a)."""
+    raise NotImplementedError("fit_predict_holdout comes in G3a")

@@ -508,3 +508,74 @@ def test_numpy_integers_are_accepted(synth):
     assert arguments["seeds"] == [0, 1]
     assert all(type(s) is int for s in arguments["seeds"])
     json.dumps(result.manifest)
+
+
+# Red test of G5a (the benchmarking plan, section 11, D3).
+
+
+@pytest.mark.parametrize("key", ["producer", "stratum", "null_kind"])
+def test_meta_keys_that_are_new_row_fields_are_refused(synth, key):
+    X, y = synth.blobs(n=60, n_classes=2)
+    rep = Representation("data", X, stage="pre", meta={key: "x"})
+    with pytest.raises(ValueError, match="row fields"):
+        run_benchmark([rep], [Target("y", y, kind="categorical")], n_boot=0, n_permutations=0)
+
+
+# --------------------------------------------------------------------------------------------
+# Red tests of G6a (the benchmarking plan, section 18): run_benchmark on the layers
+# --------------------------------------------------------------------------------------------
+
+
+def test_run_benchmark_scores_hold_the_table(synth):
+    from manylatents.evals.scores import ScoreTable
+
+    X, y = synth.blobs(n=120, n_classes=3)
+    reps = [Representation("data", X, stage="pre"),
+            Representation("embedding", X[:, :2], stage="post")]
+    result = run_benchmark(reps, [Target("y", y, kind="categorical")], seeds=(0, 1), n_boot=0,
+                           n_permutations=0)
+    assert isinstance(result.scores, ScoreTable)
+    set_rows = result.scores.rows[result.scores.rows["level"] == "set"]
+    assert len(set_rows) == 1 * 2 * 6 * 2   # targets x seeds x models x measures
+    assert set(set_rows["model"]) == {f"{r}/{k}" for r in ("data", "embedding")
+                                      for k in ("baseline", "knn", "linear")}
+
+
+def _golden_fixture(name):
+    from .conftest import golden_record
+    from .golden.make_golden import build_fixtures, run_fixture
+
+    fixture = build_fixtures()[name]
+    return fixture, run_fixture(fixture), golden_record(name)
+
+
+def test_manifest_keeps_benchmark_id_and_adds_protocol_id():
+    _, result, golden = _golden_fixture("quick_start")
+    assert result.manifest["benchmark_id"] == golden["benchmark_id"]
+    assert _is_hex(result.manifest["protocol_id"], 12)
+    assert result.manifest["protocol_id"] == result.scores.protocol_id
+    assert "suite_digest" not in result.manifest and "suite" not in result.manifest
+
+
+def test_comparisons_argument(synth):
+    fixture, default, golden = _golden_fixture("grouped_exact")
+    assert default.manifest["benchmark_id"] == golden["benchmark_id"]
+    assert len(default.comparisons) == len(golden["comparisons"])
+    assert "comparisons" not in default.manifest["arguments"]
+    only = run_benchmark(fixture["representations"], fixture["targets"],
+                         comparisons=("post_minus_pre",), **fixture["options"])
+    assert only.comparisons and {c["comparison"] for c in only.comparisons} == {
+        "post_minus_pre"}
+    assert only.manifest["arguments"]["comparisons"] == ["post_minus_pre"]
+    assert only.manifest["benchmark_id"] != golden["benchmark_id"]
+    X, y = synth.blobs(n=120, n_classes=3)
+    reps = [Representation("data", X, stage="pre"),
+            Representation("e1", X[:, :2], stage="post"),
+            Representation("e2", X[:, 2:4], stage="post")]
+    layers = run_benchmark(reps, [Target("y", y, kind="categorical")], n_boot=0,
+                           n_permutations=0, readers=("knn", "linear"),
+                           comparisons=("model_minus_model",))
+    pairs = {(c["producer_a"], c["producer_b"]) for c in layers.comparisons}
+    assert pairs == {("e1/knn", "e2/knn"), ("e1/linear", "e2/linear")}
+    with pytest.raises(ValueError, match="model_minus_model"):
+        run_benchmark(reps, [Target("y", y, kind="categorical")], comparisons=("everything",))

@@ -43,3 +43,60 @@ def make_grouped_classes(n_groups=6, rows_per_group=40, n_classes=2, dim=8, sepa
 def synth():
     return SimpleNamespace(blobs=make_blobs, noise=make_noise, groups=make_groups,
                            grouped_classes=make_grouped_classes)
+
+
+def fixture_table(name):
+    """The score table of a golden fixture, built from the layers as run_benchmark builds it.
+
+    It takes the inputs of ``build_fixtures()[name]`` (golden/make_golden.py) and follows G6a
+    steps 1 to 5 of the benchmarking plan: ``target.as_task(item_ids)``, ``make_splits``, one
+    ``ReaderProducer(rep, spec)`` per representation and reader (representation-major),
+    ``produce``, and ``score`` with ``measures_for(task.kind)``, concatenated over tasks. It is
+    not used for ``continuous_subsample`` (no subsample here).
+
+    Returns:
+        The table, and the fixture's options that ``summarize`` takes (``n_boot``,
+        ``n_permutations``, ``alpha``, ``margin`` when the fixture sets them).
+    """
+    from manylatents.evals.folds import make_splits
+    from manylatents.evals.measures import measures_for
+    from manylatents.evals.producers import ReaderProducer
+    from manylatents.evals.readers import resolve_readers
+    from manylatents.evals.scores import score
+
+    from .golden.make_golden import build_fixtures
+
+    if name == "continuous_subsample":
+        raise ValueError("fixture_table does not subsample")
+    fixture = build_fixtures()[name]
+    options = dict(fixture["options"])
+    specs = resolve_readers(options.pop("readers", ("baseline", "knn", "linear")))
+    folds = options.pop("folds", 5)
+    seeds = tuple(options.pop("seeds", (0,)))
+    options.pop("max_rows", None)
+    reps = fixture["representations"]
+    item_ids = [str(i) for i in range(reps[0].n_rows)]
+    table = None
+    for target in fixture["targets"]:
+        task = target.as_task(item_ids)
+        split = make_splits(task, folds=folds, seeds=seeds)
+        predictions = [ReaderProducer(rep, spec).produce(task, split)
+                       for rep in reps for spec in specs]
+        part = score(task, split, predictions, measures_for(task.kind))
+        table = part if table is None else table.concat(part)
+    return table, options
+
+
+def run_benchmark_primary():
+    """The primary of run_benchmark as a ``Primary``: kNN with the primary measure per kind."""
+    from manylatents.evals.measures import PRIMARY
+    from manylatents.evals.stats import Primary
+
+    return Primary({kind: measure for kind, (_, measure) in PRIMARY.items()}, reader="knn")
+
+
+def golden_record(name):
+    """The recorded rows, comparisons and manifest of one golden fixture."""
+    from .golden.make_golden import load_golden
+
+    return load_golden()["fixtures"][name]

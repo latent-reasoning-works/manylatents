@@ -233,3 +233,33 @@ def unreachable_rows(y: np.ndarray, fold: np.ndarray) -> np.ndarray:
         counts = np.bincount(labels, minlength=n_classes)
         mask[in_fold] = counts[labels] == total[labels]
     return mask
+
+
+# Stubs of G2 (the benchmarking plan): G2 renames this module to splits.py and builds them.
+
+
+class SplitPlan:
+    """Train and test items per seed for one task (G2)."""
+
+    def __init__(self, *args, **kwargs):
+        raise NotImplementedError("SplitPlan comes in G2")
+
+
+def prepare_task(task, *, kind, folds, seeds, test_items=None):
+    """The design of a task for a split kind (G2)."""
+    raise NotImplementedError("prepare_task comes in G2")
+
+
+def make_splits(task, *, folds=5, seeds=(0,)):
+    """A fold split plan: kfold, group_kfold or leave_one_group_out (G2)."""
+    raise NotImplementedError("make_splits comes in G2")
+
+
+def holdout_split(task, test_items, *, seeds=(0,)):
+    """A holdout split plan (G2)."""
+    raise NotImplementedError("holdout_split comes in G2")
+
+
+def external_split(task, *, training_cutoff=None):
+    """An external split plan: every item is scored, none is trained on (G2)."""
+    raise NotImplementedError("external_split comes in G2")

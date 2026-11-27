@@ -214,6 +214,10 @@ class Target:
             return np.array([v is None for v in self.values], dtype=bool)
         return np.isnan(self.values)
 
+    def as_task(self, item_ids=None):
+        """This target as a row-aligned task (G2 of the benchmarking plan; a stub until then)."""
+        raise NotImplementedError("Target.as_task comes in G2")
+
 
 def check_inputs(representations: Sequence[Representation], targets: Sequence[Target]) -> int:
     """Check the types, the names and the row counts; return the row count n."""
