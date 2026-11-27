@@ -347,6 +347,8 @@ def evaluate(
     sampling: dict | None = None,
     cache_dir: str | None = None,
     cache: dict | None = None,
+    targets=None,
+    benchmark: dict | None = None,
     **kwargs,
 ) -> dict[str, Any]:
     """Unified metric evaluation entry point.
@@ -365,12 +367,19 @@ def evaluate(
             sampler objects for post-fit sampling.
         cache_dir: Optional directory for disk-persisted kNN caches.
         cache: Optional shared cache dict. Created internally if None.
+        targets: Not implemented yet. A ``manylatents.evals.Target``, a sequence of
+            them, or ``"labels"``; never forwarded to metrics.
+        benchmark: Not implemented yet. Options for ``run_benchmark``; never
+            forwarded to metrics.
         **kwargs: Additional params forwarded to metrics (registry path only).
 
     Returns:
         Flat dict of metric results.
     """
     import torch
+
+    if targets is not None or benchmark is not None:
+        raise NotImplementedError("evaluate() with targets or benchmark is not implemented yet")
 
     if metrics is None:
         return {}
@@ -459,6 +468,8 @@ def evaluate_metrics(
     module: object | None = None,
     dataset: object | None = None,
     cache: dict | None = None,
+    targets=None,
+    benchmark: dict | None = None,
     **kwargs,
 ) -> dict[str, Any]:
     """Evaluate named metrics on embeddings without Hydra.
@@ -472,6 +483,8 @@ def evaluate_metrics(
         dataset: Optional dataset object (for dataset-context metrics).
         cache: Optional shared cache dict. Created internally if None.
             Pass a dict to share kNN/eigenvalue caches across calls.
+        targets: As in ``evaluate()``.
+        benchmark: As in ``evaluate()``.
         **kwargs: Additional params forwarded to all metrics.
 
     Returns:
@@ -484,5 +497,7 @@ def evaluate_metrics(
         module=module,
         dataset=dataset,
         cache=cache,
+        targets=targets,
+        benchmark=benchmark,
         **kwargs,
     )
