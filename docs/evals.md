@@ -108,7 +108,7 @@ and `Target(name, values, kind, role="signal", source="provided", groups=None)`.
 | `stage` | Required: `"pre"` or `"post"`. |
 | `fit_scope` | `"all_rows"`, `"train_rows"` or `"unknown"`. Default `"unknown"`. Recorded only. |
 | `target_seen_by_pipeline` | `True` means every target; a target name or a set of target names identifies specific targets. Default: none. An unknown target name raises `ValueError`. Primary rows for a target the pipeline saw are `descriptive`. |
-| `meta` | Mapping of non-empty string keys to scalar bool, int, float, str or None values. Default empty. Keys become extra columns in each row of the representation. A key that is also a row field raises `ValueError`. |
+| `meta` | Mapping of non-empty string keys to scalar bool, int, float, str or None values. Default empty. A NaN value becomes None. An infinite value raises `ValueError`. Keys become extra columns in each row of the representation. A key that is also a row field raises `ValueError`. |
 
 | Target field | Allowed values and default |
 |---|---|

@@ -340,5 +340,6 @@ class BenchmarkResult:
             paths["comparisons"], index=False
         )
         with open(paths["manifest"], "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+            # allow_nan=False: a NaN or an infinity raises instead of writing a non-JSON token.
+            handle.write(json.dumps(manifest, indent=2, sort_keys=True, allow_nan=False) + "\n")
         return paths

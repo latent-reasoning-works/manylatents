@@ -206,6 +206,14 @@ def test_meta_must_hold_scalars():
     with pytest.raises(ValueError):
         Representation("a", X3, stage="pre", meta={"": 1})
 
+    # A NaN parameter (an unused column of a sweep table) is a missing value: None.
+    rep = Representation("a", X3, stage="pre",
+                         meta={"perplexity": float("nan"), "k": np.float32("nan")})
+    assert rep.meta == {"perplexity": None, "k": None}
+    for value in (np.inf, -np.inf, np.float64(np.inf)):
+        with pytest.raises(ValueError, match="meta value for 'scale' must be finite"):
+            Representation("a", X3, stage="pre", meta={"scale": value})
+
 
 def test_replace_is_idempotent():
     rng = np.random.default_rng(0)

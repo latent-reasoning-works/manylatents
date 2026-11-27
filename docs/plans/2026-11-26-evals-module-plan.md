@@ -406,7 +406,8 @@ Rules for `Representation.__post_init__` (set fields with `object.__setattr__`; 
    `frozenset()`. A `str` becomes `frozenset({value})`. Any other iterable becomes a frozenset of
    its items, and each item must be a `str`.
 5. `meta`: a Mapping with non-empty `str` keys and scalar values (`None`, `bool`, `int`, `float`,
-   `str`; numpy scalars become Python scalars with `.item()`). Stored as a new `dict`.
+   `str`; numpy scalars become Python scalars with `.item()`). A NaN float becomes `None`; an
+   infinite float raises "meta value for 'k' must be finite". Stored as a new `dict`.
 6. Properties: `n_rows = array.shape[0]`, `dim = array.shape[1]`, `sparse =
    scipy.sparse.issparse(array)`. `saw(name)` is true when `target_seen_by_pipeline is True` or
    `name in target_seen_by_pipeline`.

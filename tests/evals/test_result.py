@@ -5,6 +5,7 @@ import json
 
 import numpy as np
 import pandas as pd
+import pytest
 import scipy.sparse as sp
 
 from manylatents.evals.inputs import Representation
@@ -227,6 +228,23 @@ def test_write_creates_three_files(tmp_path):
     comparisons = pd.read_csv(paths["comparisons"], dtype=str)
     assert list(comparisons.columns) == list(COMPARISON_FIELDS)
     assert json.loads(paths["manifest"].read_text()) == _manifest()
+
+
+def test_manifest_is_strict_json(tmp_path):
+    def refuse(token):
+        raise ValueError(f"non-standard JSON token {token}")
+
+    rep = Representation("pre_x", np.ones((10, 4)), stage="pre",
+                         meta={"perplexity": float("nan"), "k": 15})
+    manifest = build_manifest(arguments=_arguments(), representations=[rep],
+                              targets=[_target_entry("y")], subsample=None)
+    paths = BenchmarkResult([_row()], [], manifest).write(tmp_path / "ok")
+    loaded = json.loads(paths["manifest"].read_text(), parse_constant=refuse)
+    assert loaded["representations"][0]["meta"] == {"perplexity": None, "k": 15}
+
+    bad = BenchmarkResult([_row()], [], _manifest(subsample={"x": float("inf")}))
+    with pytest.raises(ValueError):
+        bad.write(tmp_path / "bad")
 
 
 def test_no_comparisons_gives_a_header_only_file(tmp_path):

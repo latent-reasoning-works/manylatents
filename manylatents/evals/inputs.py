@@ -8,6 +8,7 @@ PYTHONHASHSEED.
 from __future__ import annotations
 
 import hashlib
+import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from numbers import Integral
@@ -118,6 +119,11 @@ class Representation:
                 value = value.item()
             if value is not None and not isinstance(value, (bool, int, float, str)):
                 raise ValueError(prefix + f"meta value for {key!r} must be a scalar")
+            if isinstance(value, float) and not math.isfinite(value):
+                # NaN is a missing value (an unused parameter in a sweep table): None.
+                if not math.isnan(value):
+                    raise ValueError(prefix + f"meta value for {key!r} must be finite")
+                value = None
             meta[key] = value
         object.__setattr__(self, "array", X)
         object.__setattr__(self, "target_seen_by_pipeline", seen)
