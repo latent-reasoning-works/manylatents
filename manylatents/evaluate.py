@@ -498,9 +498,7 @@ def evaluate(
             if output_name == "embedding":
                 embedding_sample_indices = indices
         # If embedding was sampled, slice dataset to matching indices
-        if (embedding_sample_indices is not None and dataset is not None
-                and hasattr(dataset, "data")
-                and (targets is None or dataset.data is not None)):
+        if embedding_sample_indices is not None and dataset is not None and hasattr(dataset, "data"):
             from manylatents.utils.sampling import _subsample_dataset_metadata
             dataset = _subsample_dataset_metadata(dataset, embedding_sample_indices)
             outputs["dataset"] = dataset.data

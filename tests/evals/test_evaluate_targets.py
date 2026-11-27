@@ -381,6 +381,33 @@ def test_post_fit_sampling_slices_a_full_length_target(bench_calls):
     np.testing.assert_array_equal(target.values, data[idx, 0])
 
 
+class DataNoneWithMetadata:
+    """A dataset whose data attribute is None but whose metadata has one row per sample."""
+
+    def __init__(self, n):
+        import pandas as pd
+        self.data = None
+        self._latitude = pd.Series(range(n))
+
+    @property
+    def latitude(self):
+        return self._latitude
+
+
+@pytest.mark.parametrize("with_targets", [False, True])
+def test_post_fit_sampling_with_data_none_fails_the_same_with_and_without_targets(
+        with_targets, metric_calls, bench_calls):
+    """Targets must not turn the no-targets crash into metrics on misaligned metadata rows."""
+    data, emb, labels = blobs()
+    extra = ({"targets": Target("cls", labels, kind="categorical"), "benchmark": FAST}
+             if with_targets else {})
+    with pytest.raises(TypeError):
+        evaluate(emb, dataset=DataNoneWithMetadata(len(emb)), metrics=[SPY_METRIC],
+                 sampling={"embedding": RandomSampling(seed=3, n_samples=80)}, **extra)
+    assert metric_calls == []
+    assert bench_calls == []
+
+
 def test_target_row_count_mismatch_raises(bench_calls):
     data, emb, labels = blobs()
     with pytest.raises(ValueError):
