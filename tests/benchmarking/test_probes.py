@@ -23,10 +23,11 @@ from .conftest import make_blobs
 TEST_EVERY = 3
 
 
-def _case(kind, n=150, seed=0, sparse=False):
+def _case(kind, n=150, seed=0, sparse=False, separation=6.0):
     """A representation, a task, a holdout split, and new data of the same width."""
     n_classes = 2 if kind == "categorical-2" else 3
-    X, labels = make_blobs(n=n + 40, n_classes=n_classes, dim=5, seed=seed)
+    X, labels = make_blobs(n=n + 40, n_classes=n_classes, dim=5, separation=separation,
+                           seed=seed)
     if kind == "continuous":
         truth = X[:, 0] + 0.1 * np.random.default_rng(seed).normal(size=n + 40)
     else:
@@ -57,7 +58,9 @@ def _reference_pipeline(rep, task, split, kind, sparse=False):
 
 @pytest.mark.parametrize("kind", ["categorical-2", "categorical-3", "continuous"])
 def test_saved_probe_gives_the_same_predictions(kind, tmp_path):
-    rep, task, split, X_new, _ = _case(kind)
+    # Overlapping classes: on separated blobs the labels do not depend on the intercept or on
+    # which items the probe was fitted on, so the mutations of the plan would not fail.
+    rep, task, split, X_new, _ = _case(kind, separation=0.5)
     probe = fit_linear_probe(rep, task, split)
     paths = probe.save(tmp_path / "probe")
     assert len(paths) == 2 and all(path.is_file() for path in paths.values())

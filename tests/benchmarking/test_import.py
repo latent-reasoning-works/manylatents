@@ -29,6 +29,8 @@ PUBLIC_NAMES_G2 = PUBLIC_NAMES + ["Task", "SplitPlan", "make_splits", "holdout_s
                                   "external_split"]
 PUBLIC_NAMES_G3A = PUBLIC_NAMES_G2 + ["Producer", "Predictions", "SeedPredictions",
                                      "ReaderProducer", "GivenPredictions"]
+PUBLIC_NAMES_G3B = PUBLIC_NAMES_G3A + ["LinearProbe", "fit_linear_probe", "LoadedProbe",
+                                     "save_knn_reference"]
 
 
 def _loaded_heavy_modules(code):
@@ -51,8 +53,8 @@ def test_a_run_does_not_load_torch():
 def test_public_names():
     import manylatents.benchmarking as evals
 
-    assert evals.__all__ == PUBLIC_NAMES_G3A
-    for name in PUBLIC_NAMES_G3A:
+    assert evals.__all__ == PUBLIC_NAMES_G3B
+    for name in PUBLIC_NAMES_G3B:
         assert hasattr(evals, name)
     assert evals.MODULE_VERSION == "0.1.0"
     assert not hasattr(evals, "__version__")
