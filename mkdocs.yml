@@ -28,6 +28,7 @@ nav:
   - Data: data.md
   - Metrics: metrics.md
   - Evaluation: evaluation.md
+  - Benchmarks: evals.md
   - Cache Protocol: cache.md
   - Callbacks: callbacks.md
   - Extensions: extensions.md
