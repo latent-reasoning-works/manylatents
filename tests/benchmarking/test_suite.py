@@ -11,7 +11,7 @@ import pytest
 from manylatents.benchmarking.inputs import Representation
 from manylatents.benchmarking.producers import GivenPredictions, ReaderProducer
 from manylatents.benchmarking.scores import ExternalMeasure, ExternalScores, SuccessRule, score
-from manylatents.benchmarking.splits import external_split
+from manylatents.benchmarking.splits import external_split, holdout_split
 from manylatents.benchmarking.stats import Primary, summarize
 from manylatents.benchmarking.suite import Suite, run_suite
 from manylatents.benchmarking.tasks import Task
@@ -162,6 +162,42 @@ def test_run_suite_external_scores():
     hits[3] = 0.0                                  # missing_value of a success rule
     assert rows[0]["value"] == pytest.approx(hits.mean())
     assert rows[1]["value"] == pytest.approx(hits[:20].mean())
+
+
+def _pose_task(name="pose", n=40):
+    return Task(name, [f"i{i}" for i in range(n)], [f"t{i}.pdb" for i in range(n)], "object")
+
+
+SUCCESS = SuccessRule("success", (("rmsd", "<", 2.0),))
+
+
+def _external_rmsd(task, split):
+    frame = pd.DataFrame({"task": task.name, "item_id": list(task.item_ids), "model": "m",
+                          "measure": "rmsd", "value": np.linspace(0, 4, len(task.item_ids)),
+                          "status": "ok"})
+    external = ExternalScores.read(frame, task=task, split=split,
+                                   measures=[ExternalMeasure("rmsd", higher_is_better=False)])
+    return external.with_success(SUCCESS)
+
+
+def _external_suite(task):
+    measure = _external_rmsd(task, external_split(task)).measures["success"]
+    return Suite("poses", (task,), (), (measure,), Primary("success"),
+                 splits={"kind": "external"}, options={"n_boot": 0, "n_permutations": 0})
+
+
+def test_run_suite_refuses_external_scores_on_another_split():
+    task = _pose_task()
+    external = _external_rmsd(task, holdout_split(task, list(task.item_ids)[:10]))
+    with pytest.raises(ValueError, match="different split_id"):
+        run_suite(_external_suite(task), external=external)
+
+
+def test_run_suite_refuses_an_external_task_not_in_the_suite():
+    other = _pose_task("other")
+    external = _external_rmsd(other, external_split(other))
+    with pytest.raises(ValueError, match="not in the suite"):
+        run_suite(_external_suite(_pose_task()), external=external)
 
 
 def test_suite_refuses_unknown_options():
