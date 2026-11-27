@@ -1,16 +1,18 @@
 """The score table, its files, external scores and success rules (G4b1, G4b2, G4c of the
 benchmarking plan).
 
-Score tables, protocol identifiers, and file round trips are implemented. External scores
-and success rules (G4c) remain stubs.
+Score tables support protocol identifiers, file round trips, external scores, and success rules.
 """
 from __future__ import annotations
 
 import csv
 import hashlib
 import json
+import math
+import operator
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, fields
+from numbers import Real
 from pathlib import Path
 
 import numpy as np
@@ -18,19 +20,20 @@ import pandas as pd
 
 from manylatents.benchmarking.inputs import sha12
 from manylatents.benchmarking.measures import Measure, get_measure
-from manylatents.benchmarking.producers import Predictions, Producer, SeedPredictions
+from manylatents.benchmarking.producers import (
+    GivenPredictions,
+    Predictions,
+    Producer,
+    SeedPredictions,
+)
 from manylatents.benchmarking.readers import FoldNeighbors, FoldPredictions
 from manylatents.benchmarking.splits import SplitPlan, TargetDesign, split_id
-from manylatents.benchmarking.tasks import Task
+from manylatents.benchmarking.tasks import TASK_KINDS, Task
 from manylatents.utils.exceptions import MeasurementUnavailable
 
 SCORE_SCHEMA = "manylatents.benchmarking/score@1"
 SCORE_FIELDS = ("task", "split_id", "seed", "fold", "model", "item_id", "group", "stratum",
                 "measure", "level", "value", "status", "note")
-
-
-def _todo(name, group):
-    raise NotImplementedError(f"{name} comes in {group}")
 
 
 @dataclass(frozen=True, eq=False)
@@ -54,6 +57,56 @@ class ScoreTable:
     producers: dict[str, Producer]
     measures: dict[str, Measure]
     protocol_id: str
+
+    def with_success(self, rule: SuccessRule) -> ScoreTable:
+        """Append an item indicator without changing this table.
+
+        Args:
+            rule: Threshold conditions that must all hold for success.
+
+        Returns:
+            A new table with the indicator and a recomputed protocol identifier.
+
+        Raises:
+            ValueError: The name already exists or an input is not a known item measure.
+        """
+        if rule.name in self.measures:
+            raise ValueError(f"measure {rule.name!r} already exists")
+        for name, _, _ in rule.all_of:
+            if name not in self.measures:
+                raise ValueError(f"unknown measure {name!r}")
+            if self.measures[name].level != "item":
+                raise ValueError(f"measure {name!r} must be item level")
+        names = {name for name, _, _ in rule.all_of}
+        key_fields = ("task", "split_id", "seed", "model", "item_id")
+        inputs = {}
+        records = self.rows.to_dict("records")
+        for row in records:
+            if row["level"] == "item" and row["measure"] in names:
+                key = tuple(row[field] for field in key_fields)
+                inputs.setdefault(key, {}).setdefault(row["measure"], row)
+        comparisons = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge}
+        for rows in inputs.values():
+            result = dict(next(iter(rows.values())))
+            result.update(measure=rule.name, level="item", value=None, status="missing", note=None)
+            for name, _, _ in rule.all_of:
+                status = rows[name]["status"] if name in rows else "absent"
+                if status != "ok":
+                    result["note"] = f"input {name} is {status}"
+                    break
+            else:
+                result.update(value=float(all(
+                    comparisons[op](rows[name]["value"], threshold)
+                    for name, op, threshold in rule.all_of
+                )), status="ok")
+            records.append(result)
+        measures = {**self.measures, rule.name: rule.measure()}
+        return ScoreTable(
+            rows=pd.DataFrame(records, columns=list(SCORE_FIELDS), dtype=object),
+            tasks=self.tasks, splits=self.splits, predictions=self.predictions,
+            producers=self.producers, measures=measures,
+            protocol_id=protocol_id(self.tasks, self.splits, measures),
+        )
 
     def write(self, folder) -> dict[str, Path]:
         """Write scores, predictions, neighbors, and the truths of every task.
@@ -585,24 +638,183 @@ def protocol_id(
     return sha12(json.dumps(payload, sort_keys=True))
 
 
-def ExternalMeasure(name, higher_is_better, missing_value=None):  # noqa: N802
-    """An item measure whose values come from an external scorer (G4c)."""
-    _todo("ExternalMeasure", "G4c")
+def ExternalMeasure(name, higher_is_better, missing_value=None) -> Measure:  # noqa: N802
+    """Return an item measure whose values come from an external scorer.
+
+    Args:
+        name: Measure name.
+        higher_is_better: Whether larger values indicate better results.
+        missing_value: Optional value used for missing items during aggregation.
+
+    Returns:
+        An external measure for all task kinds, aggregated by its mean.
+    """
+    return Measure(
+        name, "item", frozenset(TASK_KINDS), bool(higher_is_better), fn=None,
+        aggregate="mean", missing_value=missing_value,
+    )
 
 
 class ExternalScores:
-    """Per-item scores from an external table (G4c)."""
-
-    def __init__(self, *args, **kwargs):
-        _todo("ExternalScores", "G4c")
+    """Read per-item scores from an external table."""
 
     @classmethod
-    def read(cls, source, *, task, split, measures):
-        _todo("ExternalScores.read", "G4c")
+    def read(cls, source, *, task, split, measures) -> ScoreTable:
+        """Validate external scores and align them with the scored items.
+
+        Args:
+            source: CSV path or DataFrame containing external scores.
+            task: Task supplying item identifiers and metadata.
+            split: Split selecting the scored items.
+            measures: External item measures in output order.
+
+        Returns:
+            A score table with explicit missing rows and prediction placeholders.
+
+        Raises:
+            ValueError: Columns, measures, split, or rows are invalid.
+        """
+        frame = (source if isinstance(source, pd.DataFrame)
+                 else pd.read_csv(source, dtype=str, keep_default_na=False))
+        required = {"task", "item_id", "model", "measure", "value", "status"}
+        if not required <= set(frame.columns):
+            raise ValueError(f"missing required columns: {sorted(required - set(frame.columns))}")
+        if split.task != task.name:
+            raise ValueError("split belongs to another task")
+        resolved = {}
+        for measure in measures:
+            if (not isinstance(measure, Measure) or measure.fn is not None
+                    or measure.level != "item"):
+                raise ValueError("external measures must be item measures with fn=None")
+            if measure.name in resolved:
+                raise ValueError(f"duplicate measure {measure.name!r}")
+            resolved[measure.name] = measure
+
+        def empty(value):
+            """Return whether a scalar cell is empty."""
+            return value is None or bool(pd.isna(value)) or value == ""
+
+        supplied = {}
+        models = set()
+        index = task.index
+        for row in frame.to_dict("records"):
+            if str(row["task"]) != task.name:
+                continue
+            item, name = str(row["item_id"]), str(row["measure"])
+            if item not in index:
+                raise ValueError(f"unknown item id {item!r}")
+            if name not in resolved:
+                raise ValueError(f"unknown measure {name!r}")
+            if empty(row["model"]):
+                raise ValueError("model must be non-empty")
+            model = str(row["model"])
+            key = (item, model, name)
+            if key in supplied:
+                raise ValueError(f"duplicate external score {key!r}")
+            if empty(row["status"]):
+                raise ValueError("status must be non-empty")
+            status = str(row["status"])
+            value = None if empty(row["value"]) else float(row["value"])
+            note = None
+            if status == "ok":
+                if value is None or not math.isfinite(value):
+                    raise ValueError("status 'ok' requires a finite value")
+            else:
+                if value is not None:
+                    raise ValueError("a non-ok status requires an empty value")
+                note = row.get("note")
+                note = f"external status {status}" if empty(note) else str(note)
+            supplied[key] = (value, status, note)
+            models.add(model)
+
+        records = []
+        predictions = {}
+        for model in sorted(models):
+            predictions[task.name, model] = Predictions(
+                model, task.name, split.split_id, per_seed=(), error=None,
+                meta={"stage": None, "refit": False, "reader": None,
+                      "row_fields": GivenPredictions(model, {}).row_fields(task)},
+                _split=split,
+            )
+            for name in resolved:
+                for k, seed in enumerate(split.seeds):
+                    folds = split.assignments[k][split.scored_positions(seed)]
+                    for item, fold in zip(split.scored_items(seed), folds, strict=True):
+                        value, status, note = supplied.get(
+                            (item, model, name), (None, "missing", "no value in the external table")
+                        )
+                        pos = index[item]
+                        records.append({
+                            "task": str(task.name), "split_id": str(split.split_id),
+                            "seed": int(seed), "fold": int(fold), "model": model,
+                            "item_id": str(item),
+                            "group": None if task.groups is None else str(task.groups[pos]),
+                            "stratum": None if task.strata is None else str(task.strata[pos]),
+                            "measure": str(name), "level": "item", "value": value,
+                            "status": status, "note": note,
+                        })
+        tasks, splits = {task.name: task}, {task.name: split}
+        return ScoreTable(
+            rows=pd.DataFrame(records, columns=list(SCORE_FIELDS), dtype=object),
+            tasks=tasks, splits=splits, predictions=predictions, producers={},
+            measures=resolved, protocol_id=protocol_id(tasks, splits, resolved),
+        )
 
 
+@dataclass(frozen=True)
 class SuccessRule:
-    """An item indicator from thresholds on other item measures (G4c)."""
+    """An item indicator from thresholds on other item measures.
 
-    def __init__(self, *args, **kwargs):
-        _todo("SuccessRule", "G4c")
+    Attributes:
+        name: Non-empty name of the resulting measure.
+        all_of: Triples of measure name, comparison operator, and finite threshold.
+        missing_value: Optional finite value used for missing items during aggregation.
+    """
+
+    name: str
+    all_of: tuple[tuple[str, str, float], ...]
+    missing_value: float | None = 0.0
+
+    def __post_init__(self) -> None:
+        """Normalize conditions and reject invalid names, operators, or numeric values.
+
+        Raises:
+            ValueError: A name, condition, threshold, or missing value is invalid.
+        """
+        if not isinstance(self.name, str) or not self.name:
+            raise ValueError("name must be a non-empty string")
+        if not isinstance(self.all_of, (tuple, list)) or not self.all_of:
+            raise ValueError("all_of must be a non-empty tuple of conditions")
+        conditions = []
+        for condition in self.all_of:
+            if not isinstance(condition, (tuple, list)) or len(condition) != 3:
+                raise ValueError("each condition must be a (measure, op, threshold) triple")
+            name, op, threshold = condition
+            if not isinstance(name, str) or op not in ("<", "<=", ">", ">="):
+                raise ValueError("condition requires a measure name and a supported operator")
+            if not isinstance(threshold, Real):
+                raise ValueError("threshold must be a finite real number")
+            try:
+                threshold = float(threshold)
+            except (ValueError, OverflowError) as exc:
+                raise ValueError("threshold must be a finite real number") from exc
+            if not math.isfinite(threshold):
+                raise ValueError("threshold must be a finite real number")
+            conditions.append((name, op, threshold))
+        missing = self.missing_value
+        if missing is not None:
+            try:
+                missing = float(missing)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError("missing_value must be None or a finite float") from exc
+            if not math.isfinite(missing):
+                raise ValueError("missing_value must be None or a finite float")
+        object.__setattr__(self, "all_of", tuple(conditions))
+        object.__setattr__(self, "missing_value", missing)
+
+    def measure(self) -> Measure:
+        """Return the success indicator as an external item measure."""
+        return Measure(
+            self.name, "item", frozenset(TASK_KINDS), higher_is_better=True, fn=None,
+            aggregate="mean", missing_value=self.missing_value,
+        )
