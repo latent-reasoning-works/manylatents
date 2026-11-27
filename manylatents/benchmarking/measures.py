@@ -1,8 +1,11 @@
-"""The four measures of ``manylatents.benchmarking``, their chance levels, and the primary table."""
+"""The measures of ``manylatents.benchmarking``: the four set measures, their chance levels, the
+primary table, the item measures and the registry."""
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 from scipy.stats import rankdata
@@ -44,12 +47,47 @@ def _validated_pair(y_true, y_pred, *, categorical: bool):
 
 @dataclass(frozen=True)
 class Measure:
-    """A measure: its name, its target kind, ``fn(y_true, y_pred)`` and ``chance(y_true)``."""
+    """A measure with its target kinds, direction, and aggregation settings.
+
+    The argument order of ``fn`` is ``(y_true, y_pred)`` for a set measure and
+    ``(truth, prediction)`` for an item measure. ``chance`` takes ``y_true``.
+    """
 
     name: str
-    kind: str
-    fn: Callable[[np.ndarray, np.ndarray], float]
-    chance: Callable[[np.ndarray], float | None]
+    level: Literal["item", "set"]
+    kinds: frozenset[str]
+    higher_is_better: bool
+    fn: Callable | None
+    chance: Callable | None = None
+    aggregate: Literal["mean"] | None = None
+    missing_value: float | None = None
+
+    def __post_init__(self) -> None:
+        """Validate the measure's level, kinds, and aggregation settings.
+
+        Raises:
+            ValueError: The level, kinds, or aggregation settings are invalid.
+        """
+        if self.level not in ("item", "set"):
+            raise ValueError("level must be 'item' or 'set'")
+        if not isinstance(self.kinds, frozenset) or not self.kinds:
+            raise ValueError("kinds must be a non-empty frozenset")
+        if self.level == "set":
+            if self.aggregate is not None or self.missing_value is not None:
+                raise ValueError("a set measure must have aggregate and missing_value set to None")
+        elif self.aggregate != "mean":
+            raise ValueError("an item measure must have aggregate='mean'")
+
+    @property
+    def kind(self) -> str:
+        """Return the single target kind.
+
+        Raises:
+            ValueError: The measure does not have exactly one target kind.
+        """
+        if len(self.kinds) != 1:
+            raise ValueError("kind requires exactly one target kind")
+        return next(iter(self.kinds))
 
 
 def balanced_accuracy(y_true: np.ndarray, y_pred: np.ndarray) -> float:
@@ -181,11 +219,17 @@ def chance_zero(y_true: np.ndarray) -> float | None:
 
 
 MEASURES: dict[str, Measure] = {
-    "balanced_accuracy": Measure("balanced_accuracy", "categorical", balanced_accuracy,
-                                 chance_one_over_k),
-    "macro_f1": Measure("macro_f1", "categorical", macro_f1, chance_none),
-    "spearman": Measure("spearman", "continuous", spearman, chance_zero),
-    "r2": Measure("r2", "continuous", r2, chance_zero),
+    "balanced_accuracy": Measure(
+        "balanced_accuracy", "set", frozenset({"categorical"}), True,
+        balanced_accuracy, chance_one_over_k,
+    ),
+    "macro_f1": Measure(
+        "macro_f1", "set", frozenset({"categorical"}), True, macro_f1, chance_none,
+    ),
+    "spearman": Measure(
+        "spearman", "set", frozenset({"continuous"}), True, spearman, chance_zero,
+    ),
+    "r2": Measure("r2", "set", frozenset({"continuous"}), True, r2, chance_zero),
 }
 
 PRIMARY: dict[str, tuple[str, str]] = {
@@ -218,36 +262,121 @@ def is_primary(kind: str, reader: str, measure: str) -> bool:
     return PRIMARY.get(kind) == (reader, measure)
 
 
-# Stubs of G4a (the benchmarking plan): item measures and the registry.
-
-ITEM_MEASURES: dict[str, Measure] = {}
-
-
 def absolute_error(truth, prediction) -> float:
-    """``|truth - prediction|`` of one item (G4a)."""
-    raise NotImplementedError("absolute_error comes in G4a")
+    """Return the absolute error of one item; lower is better.
+
+    This measure gives reported rows. It cannot be a primary because the decision
+    only uses higher-is-better measures.
+
+    Args:
+        truth: The true value, convertible to float.
+        prediction: The predicted value, convertible to float.
+
+    Returns:
+        The absolute error as a Python float.
+
+    Raises:
+        MeasurementUnavailable: Either input is non-finite.
+    """
+    truth, prediction = float(truth), float(prediction)
+    if not math.isfinite(truth) or not math.isfinite(prediction):
+        raise MeasurementUnavailable("the truth or the prediction is non-finite")
+    return float(abs(truth - prediction))
 
 
 def squared_error(truth, prediction) -> float:
-    """``(truth - prediction) ** 2`` of one item (G4a)."""
-    raise NotImplementedError("squared_error comes in G4a")
+    """Return the squared error of one item; lower is better.
+
+    This measure gives reported rows. It cannot be a primary because the decision
+    only uses higher-is-better measures.
+
+    Args:
+        truth: The true value, convertible to float.
+        prediction: The predicted value, convertible to float.
+
+    Returns:
+        The squared error as a Python float.
+
+    Raises:
+        MeasurementUnavailable: Either input is non-finite.
+    """
+    truth, prediction = float(truth), float(prediction)
+    if not math.isfinite(truth) or not math.isfinite(prediction):
+        raise MeasurementUnavailable("the truth or the prediction is non-finite")
+    return float((truth - prediction) ** 2)
 
 
 def correct(truth, prediction) -> float:
-    """1.0 when the codes of one item are equal (G4a)."""
-    raise NotImplementedError("correct comes in G4a")
+    """Return whether the categorical codes of one item are equal.
+
+    Args:
+        truth: The true categorical code, including Python and numpy integers.
+        prediction: The predicted categorical code, including Python and numpy integers.
+
+    Returns:
+        1.0 when the codes are equal, otherwise 0.0.
+
+    Raises:
+        MeasurementUnavailable: Either input is a non-finite float.
+    """
+    for value in (truth, prediction):
+        if isinstance(value, (float, np.floating)) and not math.isfinite(value):
+            raise MeasurementUnavailable("the truth or the prediction is non-finite")
+    return 1.0 if truth == prediction else 0.0
+
+
+ITEM_MEASURES: dict[str, Measure] = {
+    "absolute_error": Measure(
+        "absolute_error", "item", frozenset({"continuous"}), False, absolute_error, None,
+        aggregate="mean",
+    ),
+    "squared_error": Measure(
+        "squared_error", "item", frozenset({"continuous"}), False, squared_error, None,
+        aggregate="mean",
+    ),
+    "correct": Measure(
+        "correct", "item", frozenset({"categorical"}), True, correct, None, aggregate="mean",
+    ),
+}
 
 
 def get_measure(name: str) -> Measure:
-    """A set or item measure by name (G4a)."""
-    raise NotImplementedError("get_measure comes in G4a")
+    """Return a set or item measure by name.
+
+    Args:
+        name: The registered measure name.
+
+    Returns:
+        The registered measure.
+
+    Raises:
+        KeyError: The name is unknown.
+    """
+    if name in MEASURES:
+        return MEASURES[name]
+    if name in ITEM_MEASURES:
+        return ITEM_MEASURES[name]
+    raise KeyError(f"unknown measure {name!r}; known: {', '.join(list_measures())}")
 
 
 def register_measure(measure: Measure) -> None:
-    """Register a measure under a new name (G4a)."""
-    raise NotImplementedError("register_measure comes in G4a")
+    """Register a measure under a new name without overwriting an existing measure.
+
+    Args:
+        measure: The set or item measure to register.
+
+    Raises:
+        TypeError: The argument is not a Measure.
+        ValueError: The name is already registered.
+    """
+    if not isinstance(measure, Measure):
+        raise TypeError("measure must be a Measure")
+    if measure.name in MEASURES or measure.name in ITEM_MEASURES:
+        raise ValueError(f"measure {measure.name!r} is already registered")
+    registry = MEASURES if measure.level == "set" else ITEM_MEASURES
+    registry[measure.name] = measure
 
 
 def list_measures() -> list[str]:
-    """The sorted names of the registered measures (G4a)."""
-    raise NotImplementedError("list_measures comes in G4a")
+    """Return the sorted names of the registered set and item measures."""
+    return sorted([*MEASURES, *ITEM_MEASURES])
