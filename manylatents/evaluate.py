@@ -41,10 +41,12 @@ def _flatten_metric_result(metric_name: str, raw_result: Any) -> dict[str, Any]:
 
 def _benchmark_options(benchmark):
     """Validate benchmark keys without filling in omitted defaults."""
-    allowed = ("readers", "folds", "seeds", "n_boot", "n_permutations",
-               "alpha", "margin", "max_rows")
+    run_keys = ("readers", "folds", "seeds", "n_boot", "n_permutations",
+                "alpha", "margin", "max_rows")
+    evaluate_keys = ("pre", "fit_scope", "training_cutoff")
+    allowed = run_keys + evaluate_keys
     if benchmark is None:
-        return {}
+        return {}, {}
     if not isinstance(benchmark, Mapping):
         raise TypeError("benchmark must be a Mapping or None")
     unknown = [key for key in benchmark if key not in allowed]
@@ -52,7 +54,10 @@ def _benchmark_options(benchmark):
         raise ValueError(
             f"Unknown benchmark keys: {unknown!r}; allowed keys: {', '.join(allowed)}"
         )
-    return dict(benchmark)
+    return (
+        {key: value for key, value in benchmark.items() if key in run_keys},
+        {key: value for key, value in benchmark.items() if key in evaluate_keys},
+    )
 
 
 def _resolve_targets(targets, dataset):
@@ -77,11 +82,21 @@ def _resolve_targets(targets, dataset):
     raise TypeError('targets must be a Target, a list/tuple of Targets, or "labels"')
 
 
-def _run_targets(embeddings, dataset, targets, options, n_original, indices):
+def _run_targets(embeddings, dataset, targets, options, evaluate_options, n_original, indices):
     """Align target rows and validate representations before running the benchmark."""
     import torch
+    from scipy.sparse import issparse
     from manylatents.benchmarking import Representation, run_benchmark
 
+    layers = embeddings if isinstance(embeddings, Mapping) else {"embedding": embeddings}
+    fit_scope = evaluate_options.get("fit_scope", "unknown")
+    cutoff = evaluate_options.get("training_cutoff")
+    meta = {"training_cutoff": cutoff} if cutoff is not None else {}
+    representations = [
+        Representation(name, array, stage="post", fit_scope=fit_scope, meta=meta)
+        for name, array in layers.items()
+    ]
+    n_rows = representations[0].n_rows
     aligned = []
     for target in targets:
         if indices is not None and target.n_rows == n_original:
@@ -89,19 +104,45 @@ def _run_targets(embeddings, dataset, targets, options, n_original, indices):
                 target, values=target.values[indices],
                 groups=target.groups[indices] if target.groups is not None else None,
             )
-        if target.n_rows != len(embeddings):
+        if target.n_rows != n_rows:
             raise ValueError(f"Target {target.name!r} row count differs from embeddings")
         aligned.append(target)
 
-    representations = [Representation("embedding", embeddings, stage="post")]
-    data = getattr(dataset, "data", None)
-    if data is not None:
+    pre_option = evaluate_options.get("pre")
+    if pre_option is None:
+        data = getattr(dataset, "data", None)
         if torch.is_tensor(data):
             data = data.detach().cpu().numpy()
-        pre = Representation("data", data, stage="pre")
-        if pre.n_rows != len(embeddings):
-            raise ValueError("Dataset data row count differs from embeddings")
+        numeric_matrix = (
+            isinstance(data, np.ndarray) and data.ndim == 2 and data.dtype.kind in "biuf"
+        )
+        pre_arrays = {"data": data} if numeric_matrix or issparse(data) else {}
+    elif pre_option is False:
+        pre_arrays = {}
+    elif isinstance(pre_option, Mapping):
+        pre_arrays = pre_option
+    else:
+        raise TypeError("benchmark pre must be None, False, or a Mapping of name to array")
+
+    for name, array in pre_arrays.items():
+        if torch.is_tensor(array):
+            array = array.detach().cpu().numpy()
+        if isinstance(pre_option, Mapping) and indices is not None:
+            if not issparse(array):
+                array = np.asarray(array)
+            if array.ndim > 0 and array.shape[0] == n_original:
+                array = array[indices]
+        pre = Representation(name, array, stage="pre")
+        if pre.n_rows != n_rows:
+            if pre_option is None:
+                raise ValueError("Dataset data row count differs from embeddings")
+            raise ValueError(f"Pre {name!r} row count differs from embeddings")
         representations.append(pre)
+    if len(layers) >= 2:
+        options = {
+            **options,
+            "comparisons": ("post_minus_pre", "reader_minus_baseline", "model_minus_model"),
+        }
     return run_benchmark(representations, aligned, **options)
 
 
@@ -407,7 +448,7 @@ def _evaluate_hydra(
 
 
 def evaluate(
-    embeddings: np.ndarray,
+    embeddings: np.ndarray | Mapping[str, Any],
     *,
     dataset=None,
     module=None,
@@ -426,7 +467,9 @@ def evaluate(
     ``flatten_and_unroll_metrics``).
 
     Args:
-        embeddings: (n_samples, n_features) array or tensor.
+        embeddings: (n_samples, n_features) array or tensor, or a Mapping of
+            layer names to arrays or tensors. Layers require targets and
+            metrics=None, and do not support post-fit sampling.
         dataset: Dataset object with ``.data`` attribute.
         module: Optional fitted LatentModule.
         metrics: Either a list[str] of registry metric names or a
@@ -438,9 +481,14 @@ def evaluate(
         targets: A ``manylatents.benchmarking.Target``, a list/tuple of them, or
             ``"labels"`` from dataset.get_labels(). Adds a benchmark of the
             embedding and available dataset data; never forwarded to metrics.
-        benchmark: Optional Mapping of run_benchmark options: readers, folds,
-            seeds, n_boot, n_permutations, alpha, margin, max_rows. Requires
-            targets. Omitted keys use defaults; never forwarded to metrics.
+        benchmark: Optional Mapping with keys readers, folds, seeds, n_boot,
+            n_permutations, alpha, margin, max_rows, pre, fit_scope, training_cutoff.
+            The first eight keys are run_benchmark options. pre=None uses numeric
+            dataset data; pre=False omits pre representations; a Mapping supplies
+            named pre arrays instead of dataset data. fit_scope sets every post
+            representation's fit scope, defaulting to "unknown". A non-None
+            training_cutoff is stored in every post representation's metadata.
+            Requires targets. Omitted keys use defaults; never forwarded to metrics.
         **kwargs: Additional params forwarded to metrics (registry path only).
 
     Returns:
@@ -449,12 +497,25 @@ def evaluate(
     """
     import torch
 
+    if isinstance(embeddings, Mapping):
+        if targets is None or metrics is not None:
+            raise ValueError("a mapping of layers needs targets and metrics=None")
+        if sampling is not None:
+            raise ValueError("post-fit sampling is not supported with a mapping of layers")
+        if not embeddings:
+            raise ValueError("a mapping of layers must not be empty")
+        embeddings = {
+            name: array.detach().cpu().numpy() if torch.is_tensor(array) else array
+            for name, array in embeddings.items()
+        }
+
     if benchmark is not None and targets is None:
         raise ValueError("benchmark requires targets")
     if targets is not None:
-        options = _benchmark_options(benchmark)
+        options, evaluate_options = _benchmark_options(benchmark)
         targets = _resolve_targets(targets, dataset)
-        n_original = len(embeddings)
+        n_original = (next(iter(embeddings.values())).shape[0]
+                      if isinstance(embeddings, Mapping) else len(embeddings))
 
     if metrics is None and targets is None:
         return {}
@@ -541,7 +602,8 @@ def evaluate(
 
     if targets is not None:
         result["benchmark"] = _run_targets(
-            embeddings, dataset, targets, options, n_original, embedding_sample_indices,
+            embeddings, dataset, targets, options, evaluate_options,
+            n_original, embedding_sample_indices,
         )
     return result
 

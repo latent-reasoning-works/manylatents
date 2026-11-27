@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from manylatents.benchmarking.tasks import Task
 
 STAGES = ("pre", "post")
-FIT_SCOPES = ("all_rows", "train_rows", "unknown")
+FIT_SCOPES = ("all_rows", "train_rows", "unknown", "external")
 TARGET_KINDS = ("categorical", "continuous")
 TARGET_ROLES = ("signal", "nuisance")
 TARGET_SOURCES = ("provided", "derived")

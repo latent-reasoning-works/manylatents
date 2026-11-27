@@ -26,6 +26,7 @@ from .conftest import make_blobs
 
 BENCHMARK_OPTIONS = ("readers", "folds", "seeds", "n_boot", "n_permutations", "alpha", "margin",
                      "max_rows")
+BENCHMARK_KEYS = BENCHMARK_OPTIONS + ("pre", "fit_scope", "training_cutoff")
 FAST = {"readers": ("baseline", "knn"), "folds": 3, "n_boot": 0, "n_permutations": 0}
 SPY_METRIC = "_evaluate_targets_spy"
 
@@ -315,7 +316,7 @@ def test_unknown_benchmark_key_names_it_and_the_allowed_keys(bench_calls):
                  benchmark={"folds": 3, "n_bootstrap": 10})
     message = str(info.value)
     assert "n_bootstrap" in message
-    for key in BENCHMARK_OPTIONS:
+    for key in BENCHMARK_KEYS:
         assert key in message
     assert bench_calls == []
 
