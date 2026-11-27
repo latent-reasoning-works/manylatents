@@ -24,9 +24,11 @@ assert result.rows
 PUBLIC_NAMES = ["Representation", "Target", "run_benchmark", "BenchmarkResult", "ROW_SCHEMA",
                 "COMPARISON_SCHEMA", "MANIFEST_SCHEMA", "ROW_FIELDS", "COMPARISON_FIELDS",
                 "MODULE_VERSION"]
-# Each group appends its names (the benchmarking plan, section 2.1); the list after G2.
+# Each group appends its names (the benchmarking plan, section 2.1); the lists after G2 and G3a.
 PUBLIC_NAMES_G2 = PUBLIC_NAMES + ["Task", "SplitPlan", "make_splits", "holdout_split",
                                   "external_split"]
+PUBLIC_NAMES_G3A = PUBLIC_NAMES_G2 + ["Producer", "Predictions", "SeedPredictions",
+                                     "ReaderProducer", "GivenPredictions"]
 
 
 def _loaded_heavy_modules(code):
@@ -49,8 +51,8 @@ def test_a_run_does_not_load_torch():
 def test_public_names():
     import manylatents.benchmarking as evals
 
-    assert evals.__all__ == PUBLIC_NAMES_G2
-    for name in PUBLIC_NAMES_G2:
+    assert evals.__all__ == PUBLIC_NAMES_G3A
+    for name in PUBLIC_NAMES_G3A:
         assert hasattr(evals, name)
     assert evals.MODULE_VERSION == "0.1.0"
     assert not hasattr(evals, "__version__")

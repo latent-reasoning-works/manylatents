@@ -1,5 +1,12 @@
 """Benchmark representations of the same rows against targets (v0.1). It imports no torch."""
 from manylatents.benchmarking.inputs import Representation, Target
+from manylatents.benchmarking.producers import (
+    GivenPredictions,
+    Predictions,
+    Producer,
+    ReaderProducer,
+    SeedPredictions,
+)
 from manylatents.benchmarking.result import (
     COMPARISON_FIELDS,
     COMPARISON_SCHEMA,
@@ -16,4 +23,5 @@ from manylatents.benchmarking.tasks import Task
 __all__ = ["Representation", "Target", "run_benchmark", "BenchmarkResult", "ROW_SCHEMA",
            "COMPARISON_SCHEMA", "MANIFEST_SCHEMA", "ROW_FIELDS", "COMPARISON_FIELDS",
            "MODULE_VERSION", "Task", "SplitPlan", "make_splits", "holdout_split",
-           "external_split"]
+           "external_split", "Producer", "Predictions", "SeedPredictions", "ReaderProducer",
+           "GivenPredictions"]

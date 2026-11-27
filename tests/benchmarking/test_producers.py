@@ -27,14 +27,16 @@ ROW_FIELD_KEYS = {"representation", "stage", "reader", "dim", "sparse", "fit_sco
                   "target_seen_by_pipeline", "reader_params"}
 
 
-def _blobs_task(n=300, seed=0):
-    X, y = make_blobs(n=n, n_classes=3, dim=6, seed=seed)
+def _blobs_task(n=300, seed=0, separation=6.0):
+    X, y = make_blobs(n=n, n_classes=3, dim=6, separation=separation, seed=seed)
     return X, Target("y", y, kind="categorical").as_task()
 
 
+# Overlapping classes (separation 0.5): an in-sample fit then differs from the out-of-fold values.
+@pytest.mark.parametrize("separation", [6.0, 0.5])
 @pytest.mark.parametrize("reader", ["knn", "linear"])
-def test_reader_producer_matches_out_of_fold(reader):
-    X, task = _blobs_task()
+def test_reader_producer_matches_out_of_fold(reader, separation):
+    X, task = _blobs_task(separation=separation)
     split = make_splits(task, folds=5, seeds=(0, 1))
     pred = ReaderProducer(Representation("data", X, stage="pre"), reader).produce(task, split)
     assert isinstance(pred, Predictions)
