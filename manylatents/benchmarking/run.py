@@ -1,16 +1,13 @@
-"""``run_benchmark``: the loop over representations, targets and readers, and its result.
+"""Compose tasks, splits, reader producers, scoring, and statistical summaries.
 
-The loop checks the arguments, subsamples the rows once, prepares each target once (its kept
-rows, folds, bootstrap and permutation plan), then makes one row per representation, target,
-reader and measure: the pooled out-of-fold value, its interval, the permutation null of the
-primary row, and the decision. It returns the rows, paired comparisons built by
-``_comparisons``, and the manifest.
+The run checks inputs and subsamples once, then uses the benchmarking layers to produce
+rows and paired comparisons. It preserves the representation-major row order and the
+run manifest.
 """
 from __future__ import annotations
 
 import hashlib
 import logging
-import time
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
@@ -21,32 +18,28 @@ from manylatents.benchmarking.inputs import (
     Target,
     as_int,
     check_inputs,
-    rng_for,
     subsample_rows,
 )
-from manylatents.benchmarking.measures import measures_for
-from manylatents.benchmarking.null import plan_permutations
+from manylatents.benchmarking.measures import PRIMARY, measures_for
+from manylatents.benchmarking.producers import ReaderProducer
 from manylatents.benchmarking.readers import (
     ReaderFactory,
     factory_name,
-    out_of_fold,
     resolve_readers,
 )
-from manylatents.benchmarking.resample import draw_bootstrap
 from manylatents.benchmarking.result import (
     ROW_FIELDS,
     BenchmarkResult,
     build_manifest,
 )
-from manylatents.benchmarking.splits import prepare_target
+from manylatents.benchmarking.scores import score
+from manylatents.benchmarking.splits import make_splits
 from manylatents.benchmarking.stats import (
-    _comparisons,
-    _manifest_target,
-    _row,
+    Primary,
     check_counts,
     check_thresholds,
+    summarize,
 )
-from manylatents.utils.exceptions import MeasurementUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -148,63 +141,35 @@ def run_benchmark(
             "stratified_by": categorical.name if categorical is not None else None,
             "rows_sha256": hashlib.sha256(idx.astype(np.int64).tobytes()).hexdigest(),
         }
-    prepared = []
-    for target in targets:
-        design = prepare_target(target, folds=folds, seeds=seeds)
-        boot = plan = plan_error = None
-        if design.unavailable is None:
-            if n_boot > 0:
-                boot = draw_bootstrap(
-                    design.n_rows, design.groups, n_boot, rng_for(seeds[0], target.name, 0),
-                )
-            if n_permutations > 0:
-                try:
-                    plan = plan_permutations(
-                        design.y, design.groups, n_permutations,
-                        rng_for(seeds[0], target.name, 1),
-                    )
-                except MeasurementUnavailable as exc:
-                    plan_error = str(exc)
-        prepared.append((design, boot, plan, plan_error))
-    rows, stats_by_cell = [], {}
-    for rep in representations:
-        for target, (design, boot, plan, plan_error) in zip(targets, prepared, strict=True):
-            pair_start = time.perf_counter()
-            pair_row_start = len(rows)
-            X = rep.array[design.rows] if design.unavailable is None else None
-            for spec in specs:
-                start = time.perf_counter()
-                preds = []
-                block_error = design.unavailable
-                if block_error is None:
-                    try:
-                        preds = [out_of_fold(
-                            spec, X, design.y, fold, kind=target.kind, seed=seed,
-                            n_classes=design.n_classes,
-                        ) for seed, fold in zip(design.seeds, design.fold_vectors,
-                                                strict=True)]
-                    except MeasurementUnavailable as exc:
-                        block_error = str(exc)
-                block = []
-                for measure in measures_for(target.kind):
-                    row, stats = _row(
-                        rep, target, spec, measure, design, boot, plan, plan_error,
-                        preds, block_error, seeds=seeds, n_boot=n_boot,
-                        n_permutations=n_permutations, alpha=alpha, margin=margin,
-                        null_kind="refit",
-                    )
-                    stats_by_cell[row["cell_id"]] = stats
-                    block.append(row)
-                seconds = float(time.perf_counter() - start)
-                for row in block:
-                    row["seconds"] = seconds
-                rows.extend(block)
-            logger.info("representation=%s target=%s rows=%d seconds=%.6f", rep.name,
-                        target.name, len(rows) - pair_row_start, time.perf_counter() - pair_start)
-    comparisons = _comparisons(
-        rows, stats_by_cell, representations=representations, targets=targets,
-        specs=specs, n_boot=n_boot,
+    item_ids = [str(i) for i in range(n)] if idx is None else [str(int(i)) for i in idx]
+    tasks = [target.as_task(item_ids) for target in targets]
+    producers = [ReaderProducer(rep, spec) for rep in representations for spec in specs]
+    table = None
+    for task in tasks:
+        split = make_splits(task, folds=folds, seeds=seeds)
+        predictions = [producer.produce(task, split) for producer in producers]
+        part = score(task, split, predictions, measures_for(task.kind))
+        table = part if table is None else table.concat(part)
+        for rep in representations:
+            logger.info("representation=%s target=%s", rep.name, task.name)
+    summary = summarize(
+        table,
+        primary=Primary({kind: measure for kind, (_, measure) in PRIMARY.items()}, reader="knn"),
+        n_boot=n_boot, n_permutations=n_permutations, alpha=alpha, margin=margin,
+        by_stratum=False, comparisons=("post_minus_pre", "reader_minus_baseline"),
     )
+    representation_order = {rep.name: i for i, rep in enumerate(representations)}
+    target_order = {target.name: i for i, target in enumerate(targets)}
+    reader_order = {spec.name: i for i, spec in enumerate(specs)}
+    measure_order = {
+        (target.name, measure.name): i
+        for target in targets for i, measure in enumerate(measures_for(target.kind))
+    }
+    rows = sorted(summary.rows, key=lambda row: (
+        representation_order[row["representation"]], target_order[row["target"]],
+        reader_order[row["reader"]], measure_order[row["target"], row["measure"]],
+    ))
+    comparisons = summary.comparisons
     arguments = {
         "readers": [{"name": spec.name, "builtin": spec.builtin,
                      "factory": None if spec.builtin else factory_name(spec.factory)}
@@ -214,8 +179,9 @@ def run_benchmark(
     }
     manifest = build_manifest(
         arguments=arguments, representations=original_representations,
-        targets=[_manifest_target(target, design, plan)
-                 for target, (design, _, plan, _) in zip(targets, prepared, strict=True)],
+        targets=[{key: value for key, value in task.items()
+                  if key not in {"split_kind", "training_cutoff"}}
+                 for task in summary.manifest["tasks"]],
         subsample=subsample,
     )
     for row in rows:
