@@ -141,7 +141,8 @@ def test_api_run_refuses_benchmark_without_targets():
         run(algorithm="pca", benchmark={"n_boot": 0}, **RUN)
 
 
-def test_api_run_does_not_forward_targets_to_the_algorithm():
+def test_api_run_does_not_forward_targets_to_the_algorithm(monkeypatch):
+    import manylatents.algorithms.latent as latent_pkg
     from manylatents.algorithms.latent.dr_noop import NoOpModule
     from manylatents.api import run
 
@@ -150,9 +151,13 @@ def test_api_run_does_not_forward_targets_to_the_algorithm():
     class Spy(NoOpModule):
         def __init__(self, **kwargs):
             seen.append(dict(kwargs))
+            kwargs.pop("targets", None)
+            kwargs.pop("benchmark", None)
             super().__init__(**kwargs)
 
-    result = run(algorithm=Spy(), targets="labels", benchmark=FAST, **RUN)
+    # The string form builds the algorithm from **kwargs, so a forwarded argument reaches Spy.
+    monkeypatch.setattr(latent_pkg, "get_algorithm", lambda name: Spy)
+    result = run(algorithm="spy", targets="labels", benchmark=FAST, **RUN)
     assert seen and all("targets" not in kw and "benchmark" not in kw for kw in seen)
     assert isinstance(result["benchmark"], BenchmarkResult)
 
