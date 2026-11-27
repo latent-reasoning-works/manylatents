@@ -111,7 +111,7 @@ def test_class_in_one_group_is_unreachable(synth):
     X, y = synth.blobs(n=600)
     others = synth.groups(600, 9)
     groups = np.array(["g0" if label == "c2" else f"g{int(g[1:]) + 1}"
-                       for label, g in zip(y, others)], dtype=object)
+                       for label, g in zip(y, others, strict=True)], dtype=object)
     result = run_benchmark(_data(X), [Target("y", y, kind="categorical", groups=groups)],
                            **RUN)
     n_c2 = int((y == "c2").sum())
@@ -400,7 +400,8 @@ def test_invalid_arguments_are_refused(synth, case):
     X, y = synth.blobs(n=60)
     meta = {"value": 1} if case == "meta_key_value" else {}
     rep = Representation("data", X, stage="pre", meta=meta)
-    with pytest.raises(ValueError):
+    name = next(iter(BAD_ARGUMENTS[case]), "meta")
+    with pytest.raises(ValueError, match=name):
         run_benchmark([rep], [Target("y", y, kind="categorical")],
                       **{**RUN, **BAD_ARGUMENTS[case]})
 
