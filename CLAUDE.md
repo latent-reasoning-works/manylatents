@@ -85,18 +85,10 @@ When tagging a release:
 
 ### Release notes
 
-One note per release in `docs/notes/`, in the style of Carmack's old `.plan` files and in César's voice.
-Draft it from the merged PRs, their design docs and their review threads since the last tag.
-
-- A dated entry, first person, plain and a bit casual: "So, ...", "Here's why:", "That was wrong.",
-  "Still very much a work in progress". Spoken rhythm, short paragraphs, no marketing words.
-- Lead with why the release exists (the issue or the question it answers), then what changed.
-- A plain-text block of items: `*` is in this release, `-` is not yet.
-- Say what was tried and what was wrong first, and what review caught. Errors and nulls are findings.
-- Every number names its source: a test, a script, a run, or a PR.
-- The known gaps and what comes next, at the end. Sign it `— César`.
-- This repo is public: never name a private downstream consumer.
-- Between releases, add to `docs/notes/unreleased.md` as PRs merge, so the note is not written from memory.
+Use the `lrw-comms:release-notes` skill (the LRW plugin): it holds the voice, the `*` / `-` block, the
+sources rule and the checks. In short: one `.plan` note per release in `docs/notes/`, first person, signed
+`— César`; add to `docs/notes/unreleased.md` as PRs merge; this repo is public, so a note never names a
+private downstream consumer.
 
 ## Pre-push checklist
 
