@@ -37,6 +37,8 @@ PUBLIC_NAMES_G4B1 = PUBLIC_NAMES_G3B + ["ScoreTable", "score", "SCORE_SCHEMA", "
 # G4c appends the external scores, success rules and sources.
 PUBLIC_NAMES_G4C = PUBLIC_NAMES_G4B1 + ["ExternalMeasure", "ExternalScores", "SuccessRule",
                                        "BenchmarkSource", "LoadedBenchmark", "TableSource"]
+# G5b1 appends Primary.
+PUBLIC_NAMES_G5B1 = PUBLIC_NAMES_G4C + ["Primary"]
 
 
 def _loaded_heavy_modules(code):
@@ -59,8 +61,8 @@ def test_a_run_does_not_load_torch():
 def test_public_names():
     import manylatents.benchmarking as evals
 
-    assert evals.__all__ == PUBLIC_NAMES_G4C
-    for name in PUBLIC_NAMES_G4C:
+    assert evals.__all__ == PUBLIC_NAMES_G5B1
+    for name in PUBLIC_NAMES_G5B1:
         assert hasattr(evals, name)
     assert evals.MODULE_VERSION == "0.1.0"
     assert not hasattr(evals, "__version__")

@@ -36,6 +36,7 @@ from manylatents.benchmarking.scores import (
 )
 from manylatents.benchmarking.sources import BenchmarkSource, LoadedBenchmark, TableSource
 from manylatents.benchmarking.splits import SplitPlan, external_split, holdout_split, make_splits
+from manylatents.benchmarking.stats import Primary
 from manylatents.benchmarking.tasks import Task
 
 __all__ = ["Representation", "Target", "run_benchmark", "BenchmarkResult", "ROW_SCHEMA",
@@ -45,4 +46,4 @@ __all__ = ["Representation", "Target", "run_benchmark", "BenchmarkResult", "ROW_
            "GivenPredictions", "LinearProbe", "fit_linear_probe", "LoadedProbe",
            "save_knn_reference", "ScoreTable", "score", "SCORE_SCHEMA", "SCORE_FIELDS",
            "ExternalMeasure", "ExternalScores", "SuccessRule", "BenchmarkSource",
-           "LoadedBenchmark", "TableSource"]
+           "LoadedBenchmark", "TableSource", "Primary"]

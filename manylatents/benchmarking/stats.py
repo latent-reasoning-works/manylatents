@@ -1,4 +1,4 @@
-"""Row, null and comparison builders used by ``run_benchmark``.
+"""Build rows for ``run_benchmark`` and value rows of a score table.
 
 This module also holds shared argument checks. The remaining names are stubs for
 later groups of the benchmarking plan.
@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import json
 import math
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass
 from numbers import Real
 
 import numpy as np
 
-from manylatents.benchmarking.inputs import as_int
+from manylatents.benchmarking.inputs import as_int, rng_for
 from manylatents.benchmarking.measures import is_primary, measures_for
 from manylatents.benchmarking.null import (
     compute_min_attainable_p,
@@ -21,6 +24,7 @@ from manylatents.benchmarking.null import (
 )
 from manylatents.benchmarking.readers import knn_predict, reader_params
 from manylatents.benchmarking.resample import (
+    draw_bootstrap,
     interval_note,
     paired_interval,
     percentile_interval,
@@ -384,16 +388,187 @@ def check_statistics_arguments(n_boot, n_permutations, alpha, margin):
     return n_boot, n_permutations, alpha, margin
 
 
+@dataclass(frozen=True)
 class Primary:
-    """The primary measure, and the reader or producers it applies to (G5b1)."""
+    """Select primary rows by measure and optionally reader or producer.
 
-    def __init__(self, *args, **kwargs):
-        _todo("Primary", "G5b1")
+    Args:
+        measure: A measure name or a mapping from task kinds to measure names.
+        reader: Reader name to select, or None.
+        producers: Producer names to select, or None for every producer.
+
+    Raises:
+        ValueError: Both reader and producers are set.
+        TypeError: Names are not strings or measure is not a string or mapping.
+    """
+
+    measure: str | Mapping[str, str]
+    reader: str | None = None
+    producers: tuple[str, ...] | None = None
+
+    def __post_init__(self) -> None:
+        """Validate names and copy the supplied containers."""
+        if self.reader is not None and self.producers is not None:
+            raise ValueError("reader and producers cannot both be set")
+        if isinstance(self.measure, Mapping):
+            if not all(isinstance(k, str) and isinstance(v, str)
+                       for k, v in self.measure.items()):
+                raise TypeError("measure must map string task kinds to string names")
+            object.__setattr__(self, "measure", dict(self.measure))
+        elif not isinstance(self.measure, str):
+            raise TypeError("measure must be a string or a mapping of strings to strings")
+        if self.reader is not None and not isinstance(self.reader, str):
+            raise TypeError("reader must be a string or None")
+        if self.producers is not None:
+            if isinstance(self.producers, str):
+                raise TypeError("producers must be a collection of strings")
+            producers = tuple(self.producers)
+            if not all(isinstance(name, str) for name in producers):
+                raise TypeError("producers must contain only strings")
+            object.__setattr__(self, "producers", producers)
+
+    def measure_for(self, kind: str) -> str | None:
+        """Return the selected measure name for a task kind.
+
+        Args:
+            kind: Task kind to look up.
+
+        Returns:
+            The measure name, or None when the mapping has no matching kind.
+        """
+        return self.measure if isinstance(self.measure, str) else self.measure.get(kind)
+
+    def marks(self, *, kind, measure, model, reader, stratum="all") -> bool:
+        """Return whether a row is primary.
+
+        Args:
+            kind: Task kind.
+            measure: Row's measure name.
+            model: Producer name.
+            reader: Reader name from prediction metadata, or None.
+            stratum: Row's stratum name.
+
+        Returns:
+            True when the measure, producer selection, and stratum match.
+        """
+        if stratum != "all" or measure != self.measure_for(kind):
+            return False
+        if self.reader is not None:
+            return reader == self.reader
+        if self.producers is not None:
+            return model in self.producers
+        return True
 
 
-def _value_rows(table, *, primary, n_boot, alpha, margin):
-    """The value, interval and row fields per (task, model, measure) (G5b1)."""
-    _todo("_value_rows", "G5b1")
+def _value_rows(table, *, primary, n_boot, alpha, margin) -> list[tuple[dict, np.ndarray | None]]:
+    """Build values and intervals in task, producer, and measure order.
+
+    Args:
+        table: Score table with predictions and split designs.
+        primary: Selection of primary rows.
+        n_boot: Requested bootstrap count.
+        alpha: Significance threshold for primary rows.
+        margin: Nuisance margin for primary rows.
+
+    Returns:
+        Row and bootstrap vector pairs, with None vectors without an interval.
+
+    Raises:
+        NotImplementedError: A matching measure is an item measure.
+    """
+    pairs = []
+    for task in table.tasks.values():
+        split = table.splits[task.name]
+        design, seeds = split.design, split.seeds
+        boot = None
+        if n_boot > 0 and design.unavailable is None:
+            boot = draw_bootstrap(
+                design.n_rows, design.groups, n_boot, rng_for(seeds[0], task.name, 0),
+            )
+        for (task_name, _), pred in table.predictions.items():
+            if task_name != task.name:
+                continue
+            start = time.perf_counter()
+            meta = pred.meta
+            rf = meta["row_fields"]
+            block = []
+            missing = {item for sp in pred.per_seed
+                       for item, absent in zip(sp.item_ids, sp.missing, strict=True) if absent}
+            for measure in table.measures.values():
+                if task.kind not in measure.kinds:
+                    continue
+                if measure.level == "item":
+                    raise NotImplementedError("item measures come in G5c2")
+                status = "unavailable" if pred.error is not None else "ok"
+                note = pred.error
+                if status == "ok" and missing:
+                    status, note = "unavailable", f"no prediction for {len(missing)} items"
+                value = ci_low = ci_high = se = stats = None
+                interval_parts = [interval_note(design.n_groups), resample_note(n_boot)]
+                if n_boot == 0:
+                    interval_parts.append("interval_off")
+                if status == "ok":
+                    try:
+                        value = float(np.mean([
+                            measure.fn(design.y, sp.values) for sp in pred.per_seed
+                        ]))
+                    except MeasurementUnavailable as exc:
+                        status, note = "unavailable", str(exc)
+                    else:
+                        notes = []
+                        for field in ("single_class_folds", "convergence_warning_folds"):
+                            count = sum(getattr(sp.fold_result, field) for sp in pred.per_seed
+                                        if sp.fold_result is not None)
+                            label = ("single_class_train_folds"
+                                     if field == "single_class_folds" else field)
+                            if count > 0:
+                                notes.append(f"{label}={count}")
+                        note = "; ".join(notes) or None
+                        if boot is not None:
+                            try:
+                                stats = resampled(
+                                    lambda idx, fn=measure.fn, y=design.y,
+                                    per_seed=pred.per_seed: float(np.mean([
+                                        fn(y[idx], sp.values[idx]) for sp in per_seed
+                                    ])), boot,
+                                )
+                                ci_low, ci_high, se = percentile_interval(stats)
+                            except MeasurementUnavailable as exc:
+                                ci_low = ci_high = se = stats = None
+                                interval_parts.append(f"unavailable: {exc}")
+                chance = measure.chance(design.y) if design.unavailable is None else None
+                marked = primary.marks(kind=task.kind, measure=measure.name,
+                                       model=pred.model, reader=meta.get("reader"))
+                identifier = (cell_id(rf["representation"], task.name, meta["reader"],
+                                      measure.name) if meta.get("reader") is not None
+                              else cell_id(pred.model, task.name, "", measure.name))
+                row = dict.fromkeys(ROW_FIELDS)
+                row.update(rf)
+                row.update(
+                    cell_id=identifier, target=task.name, target_kind=task.kind,
+                    target_role=task.role, target_source=task.source, measure=measure.name,
+                    primary=marked, value=value, ci_low=ci_low, ci_high=ci_high, se=se,
+                    chance=chance,
+                    higher_is_better=(task.role == "signal") == measure.higher_is_better,
+                    status=status, note=note, alpha=alpha if marked else None,
+                    margin=margin if marked else None, n_rows=design.n_rows,
+                    n_rows_removed=design.n_rows_removed, n_groups=design.n_groups,
+                    n_classes=design.n_classes, min_class_count=design.min_class_count,
+                    groups_per_class_min=design.groups_per_class_min,
+                    unreachable_classes=json.dumps(list(design.unreachable_classes)),
+                    n_rows_unreachable=design.n_rows_unreachable, fold_scheme=design.fold_scheme,
+                    folds=design.n_folds, seeds="|".join(map(str, seeds)),
+                    split_id="|".join(design.split_ids) or None,
+                    interval_note="; ".join(part for part in interval_parts if part) or None,
+                    module_version=MODULE_VERSION, producer=pred.model, stratum="all",
+                )
+                block.append(({key: val.item() if isinstance(val, np.generic) else val
+                               for key, val in row.items()}, stats))
+            seconds = float(meta.get("seconds", 0.0)) + (time.perf_counter() - start)
+            for row, _ in block:
+                row["seconds"] = seconds
+            pairs.extend(block)
+    return pairs
 
 
 def summarize(table, **kwargs):
