@@ -135,6 +135,11 @@ def test_knn_matches_sklearn(synth, kind):
         assert np.allclose(pred.values, expected)
     assert isinstance(pred.neighbors, FoldNeighbors)
     assert pred.neighbors.n_neighbors == KNN_NEIGHBORS
+    pairs = zip(pred.neighbors.test_rows, pred.neighbors.neighbor_rows, strict=True)
+    for f, (rows, nb) in enumerate(pairs):
+        np.testing.assert_array_equal(rows, np.flatnonzero(fold == f))
+        assert nb.shape == (rows.size, KNN_NEIGHBORS)
+        assert np.all(fold[nb] != f)
 
 
 def test_knn_revote_with_permuted_labels_equals_refit(synth):
