@@ -82,6 +82,9 @@ ROW_FIELDS: tuple[str, ...] = (
     "reader_params",
     "module_version",
     "seconds",
+    "producer",
+    "stratum",
+    "null_kind",
 )
 COMPARISON_FIELDS: tuple[str, ...] = (
     "benchmark_id",
@@ -116,6 +119,9 @@ COMPARISON_FIELDS: tuple[str, ...] = (
     "interval_note",
     "split_id",
     "module_version",
+    "producer_a",
+    "producer_b",
+    "stratum",
 )
 
 

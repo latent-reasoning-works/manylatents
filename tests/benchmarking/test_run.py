@@ -465,6 +465,9 @@ def test_row_fields_and_order(synth):
         assert _is_hex(row["benchmark_id"], 12)
         assert _is_hex(row["cell_id"], 12)
         assert row["module_version"] == "0.1.0"
+        assert row["producer"] == f"data/{row['reader']}"
+        assert row["stratum"] == "all"
+        assert row["null_kind"] == ("refit" if row["primary"] else None)
 
 
 BAD_ARGUMENTS = {

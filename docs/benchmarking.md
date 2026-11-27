@@ -423,11 +423,17 @@ There is one row per cell, ordered by representation, target, reader and measure
 | Representation | `dim`, `sparse`, `fit_scope`, `target_seen_by_pipeline`, plus sorted `meta` keys as extra columns |
 | Reader | `reader_params` |
 | Run | `module_version`, `seconds` |
+| Producer and stratum | `producer`, `stratum`, `null_kind` |
 
 Null fields, `alpha` and `margin` are None outside primary rows; `decision` is `reported`. `seconds` is the wall time of the
 representation, target and reader block. `status` is `ok` or `unavailable`; an unavailable row has `value = None` and a
 reason in `note`. Notes never hold a target name or class label. Extra `meta` columns follow `ROW_FIELDS` in the written
 file.
+
+`producer` is `<representation>/<reader>`. `stratum` is `all`. `null_kind` names the null that the procedure uses:
+`refit` on every primary row of `run_benchmark`, also when `null_note` says why the row has no null values, and None on
+other rows. A representation's `meta` may not use a row field name as a key, so the keys `producer`, `stratum` and
+`null_kind` are refused.
 
 | Comparison field group | Fields |
 |---|---|
@@ -435,6 +441,7 @@ file.
 | Sides | `representation_a`, `stage_a`, `reader_a`, `descriptive_a`, `representation_b`, `stage_b`, `reader_b`, `descriptive_b` |
 | Value | `value_a`, `value_b`, `difference`, `ci_low`, `ci_high`, `se`, `higher_is_better`, `status`, `note` |
 | Design and run | `n_boot`, `interval_note`, `split_id`, `module_version` |
+| Producers and stratum | `producer_a`, `producer_b`, `stratum` |
 
 A comparison takes `target`, `measure`, `primary`, `higher_is_better` and `split_id` from row a. So `primary` is true when
 row a is primary.

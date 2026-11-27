@@ -36,6 +36,7 @@ n_rows_unreachable fold_scheme folds seeds split_id interval_note
 dim sparse fit_scope target_seen_by_pipeline
 reader_params
 module_version seconds
+producer stratum null_kind
 """.split()
 
 EXPECTED_COMPARISON_FIELDS = """
@@ -43,6 +44,7 @@ benchmark_id pair_id comparison cell_id_a cell_id_b target target_kind target_ro
 measure primary representation_a stage_a reader_a descriptive_a representation_b stage_b reader_b
 descriptive_b value_a value_b difference ci_low ci_high se higher_is_better status note n_boot
 interval_note split_id module_version
+producer_a producer_b stratum
 """.split()
 
 MANIFEST_KEYS = {"schemas", "benchmark_id", "module_version", "anonymized", "versions",

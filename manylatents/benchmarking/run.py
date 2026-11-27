@@ -191,6 +191,7 @@ def run_benchmark(
                         rep, target, spec, measure, design, boot, plan, plan_error,
                         preds, block_error, seeds=seeds, n_boot=n_boot,
                         n_permutations=n_permutations, alpha=alpha, margin=margin,
+                        null_kind="refit",
                     )
                     stats_by_cell[row["cell_id"]] = stats
                     block.append(row)

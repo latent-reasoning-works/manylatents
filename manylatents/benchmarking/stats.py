@@ -92,7 +92,7 @@ def _null_fields(measure, design, preds, plan, plan_error, *, primary, status, v
 
 
 def _row(rep, target, spec, measure, design, boot, plan, plan_error, preds, block_error,
-         *, seeds, n_boot, n_permutations, alpha, margin):
+         *, seeds, n_boot, n_permutations, alpha, margin, null_kind=None):
     """Build one score row and its bootstrap statistics.
 
     Args:
@@ -111,6 +111,7 @@ def _row(rep, target, spec, measure, design, boot, plan, plan_error, preds, bloc
         n_permutations: Requested permutation count.
         alpha: Significance threshold.
         margin: Nuisance margin.
+        null_kind: Name of the null used by the procedure, or None.
 
     Returns:
         An ordered row and its bootstrap statistics, or None without an interval.
@@ -184,6 +185,8 @@ def _row(rep, target, spec, measure, design, boot, plan, plan_error, preds, bloc
             reader_params(spec, target.kind, sparse=rep.sparse, n_neighbors=k), sort_keys=True,
         ),
         module_version=MODULE_VERSION,
+        producer=f"{rep.name}/{spec.name}", stratum="all",
+        null_kind=null_kind if primary else None,
     )
     row.update((key, rep.meta[key]) for key in sorted(rep.meta))
     return {key: val.item() if isinstance(val, np.generic) else val
@@ -281,6 +284,7 @@ def _comparison(name, row_a, row_b, stats_by_cell, n_boot) -> dict:
     comparison.update(
         comparison=name, pair_id=pair_id(name, row_a["cell_id"], row_b["cell_id"]),
         n_boot=int(n_boot), module_version=MODULE_VERSION,
+        producer_a=row_a["producer"], producer_b=row_b["producer"], stratum=row_a["stratum"],
     )
     for field in ("target", "target_kind", "target_role", "target_source", "measure",
                   "primary", "higher_is_better", "split_id"):
