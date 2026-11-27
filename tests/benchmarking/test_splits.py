@@ -1,8 +1,4 @@
-"""Red tests of G2 (the benchmarking plan, section 4): SplitPlan and the five split kinds.
-
-The split functions are stubs in ``folds.py`` until G2; G2 renames ``folds.py`` to ``splits.py``
-and changes the import line below.
-"""
+"""Tests of G2 (the benchmarking plan, section 4): SplitPlan and the five split kinds."""
 import numpy as np
 import pytest
 

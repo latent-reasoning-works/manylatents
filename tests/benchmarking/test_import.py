@@ -24,6 +24,9 @@ assert result.rows
 PUBLIC_NAMES = ["Representation", "Target", "run_benchmark", "BenchmarkResult", "ROW_SCHEMA",
                 "COMPARISON_SCHEMA", "MANIFEST_SCHEMA", "ROW_FIELDS", "COMPARISON_FIELDS",
                 "MODULE_VERSION"]
+# Each group appends its names (the benchmarking plan, section 2.1); the list after G2.
+PUBLIC_NAMES_G2 = PUBLIC_NAMES + ["Task", "SplitPlan", "make_splits", "holdout_split",
+                                  "external_split"]
 
 
 def _loaded_heavy_modules(code):
@@ -46,8 +49,8 @@ def test_a_run_does_not_load_torch():
 def test_public_names():
     import manylatents.benchmarking as evals
 
-    assert evals.__all__ == PUBLIC_NAMES
-    for name in PUBLIC_NAMES:
+    assert evals.__all__ == PUBLIC_NAMES_G2
+    for name in PUBLIC_NAMES_G2:
         assert hasattr(evals, name)
     assert evals.MODULE_VERSION == "0.1.0"
     assert not hasattr(evals, "__version__")

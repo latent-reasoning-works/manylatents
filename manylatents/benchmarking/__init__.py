@@ -10,7 +10,10 @@ from manylatents.benchmarking.result import (
     BenchmarkResult,
 )
 from manylatents.benchmarking.run import run_benchmark
+from manylatents.benchmarking.splits import SplitPlan, external_split, holdout_split, make_splits
+from manylatents.benchmarking.tasks import Task
 
 __all__ = ["Representation", "Target", "run_benchmark", "BenchmarkResult", "ROW_SCHEMA",
            "COMPARISON_SCHEMA", "MANIFEST_SCHEMA", "ROW_FIELDS", "COMPARISON_FIELDS",
-           "MODULE_VERSION"]
+           "MODULE_VERSION", "Task", "SplitPlan", "make_splits", "holdout_split",
+           "external_split"]

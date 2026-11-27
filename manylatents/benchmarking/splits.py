@@ -5,15 +5,18 @@ Fold assignments depend only on row positions and optional groups, never on labe
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
 from sklearn.model_selection import KFold
 
 from manylatents.benchmarking.inputs import Target
+from manylatents.benchmarking.tasks import Task
 
 MIN_GROUPS = 3
+FOLD_KINDS = ("kfold", "group_kfold", "leave_one_group_out")
+SPLIT_KINDS = FOLD_KINDS + ("holdout", "external")
 
 
 @dataclass(frozen=True, eq=False)
@@ -235,31 +238,235 @@ def unreachable_rows(y: np.ndarray, fold: np.ndarray) -> np.ndarray:
     return mask
 
 
-# Stubs of G2 (the benchmarking plan): G2 renames this module to splits.py and builds them.
-
-
+@dataclass(frozen=True, eq=False)
 class SplitPlan:
-    """Train and test items per seed for one task (G2)."""
+    """Train and test items in task order, with one assignment per seed."""
 
-    def __init__(self, *args, **kwargs):
-        raise NotImplementedError("SplitPlan comes in G2")
+    task: str
+    kind: str | None
+    item_ids: tuple[str, ...]
+    seeds: tuple[int, ...]
+    assignments: tuple[np.ndarray, ...]
+    split_ids: tuple[str, ...]
+    design: TargetDesign
+    training_cutoff: str | None = None
+
+    @property
+    def split_id(self) -> str:
+        """Return the joined identifiers of the assignments."""
+        return "|".join(self.split_ids)
+
+    def _assignment(self, seed: int) -> np.ndarray:
+        """Return the assignment for a seed, or raise ValueError if unavailable."""
+        if not self.assignments:
+            raise ValueError(f"split of task {self.task!r} is unavailable: "
+                             f"{self.design.unavailable or 'no assignments'}")
+        if seed not in self.seeds:
+            raise ValueError(f"split of task {self.task!r}: unknown seed {seed!r}")
+        return self.assignments[self.seeds.index(seed)]
+
+    def test_folds(self, seed: int) -> tuple[int, ...]:
+        """Return sorted test fold numbers for the given seed."""
+        return tuple(int(fold) for fold in np.unique(self._assignment(seed)) if fold != -1)
+
+    def test_items(self, seed: int, fold: int) -> tuple[str, ...]:
+        """Return items assigned to the given test fold, in task order."""
+        return tuple(item for item, value in zip(
+            self.item_ids, self._assignment(seed), strict=True
+        ) if value == fold)
+
+    def train_items(self, seed: int, fold: int) -> tuple[str, ...]:
+        """Return training items for a fold, or no items for an external split."""
+        assignment = self._assignment(seed)
+        if self.kind == "external":
+            return ()
+        mask = assignment == -1 if self.kind == "holdout" else assignment != fold
+        return tuple(item for item, keep in zip(self.item_ids, mask, strict=True) if keep)
+
+    def scored_items(self, seed: int) -> tuple[str, ...]:
+        """Return items scored for the given seed, in task order."""
+        return tuple(self.item_ids[i] for i in self.scored_positions(seed))
+
+    def scored_positions(self, seed: int) -> np.ndarray:
+        """Return int64 positions of scored items within the kept items."""
+        return np.flatnonzero(self._assignment(seed) != -1).astype(np.int64)
 
 
-def prepare_task(task, *, kind, folds, seeds, test_items=None):
-    """The design of a task for a split kind (G2)."""
-    raise NotImplementedError("prepare_task comes in G2")
+def prepare_task(
+    task: Task, *, kind: str, folds: int, seeds: Sequence[int],
+    test_items: Iterable[str] | None = None,
+) -> TargetDesign:
+    """Prepare task values and assignments for folds, holdout, or external scoring.
+
+    Args:
+        task: Truth and item identifiers in task order.
+        kind: One of SPLIT_KINDS.
+        folds: Requested number of folds for a fold split.
+        seeds: Seeds for the assignments.
+        test_items: Test identifiers, required only for holdout.
+
+    Returns:
+        Encoded values and assignments, or a design with an unavailability reason.
+
+    Raises:
+        ValueError: If the split kind or test identifiers are invalid for the task.
+    """
+    if kind not in SPLIT_KINDS:
+        raise ValueError(f"task {task.name!r}: kind must be one of {SPLIT_KINDS}")
+    seeds = tuple(int(seed) for seed in seeds)
+    prefix = f"task {task.name!r}: "
+    if kind in FOLD_KINDS:
+        if task.kind == "object":
+            raise ValueError(prefix + "an object task takes only a holdout or an external split")
+        if test_items is not None:
+            raise ValueError(prefix + "test_items must be None for a fold split")
+        target = Target(task.name, task.truth, task.kind, task.role, task.source, task.groups)
+        return prepare_target(target, folds=folds, seeds=seeds)
+
+    if kind == "holdout":
+        if test_items is None:
+            raise ValueError(prefix + "test_items is required for a holdout split")
+        test_ids = {str(item) for item in test_items}
+        if not test_ids:
+            raise ValueError(prefix + "test_items must be non-empty")
+        index = task.index
+        for item in sorted(test_ids):
+            if item not in index:
+                raise ValueError(prefix + f"unknown test item id {item!r}")
+        if len(test_ids) == task.n_items:
+            raise ValueError(prefix + "at least one item must be a train item")
+    else:
+        if test_items is not None:
+            raise ValueError(prefix + "test_items must be None for an external split")
+        test_ids = set(task.item_ids)
+
+    rows = np.flatnonzero(~task.missing()).astype(np.int64)
+    n_missing = task.n_items - len(rows)
+    assignment = np.array(
+        [0 if task.item_ids[i] in test_ids else -1 for i in rows], dtype=np.int64
+    )
+    scored = assignment != -1
+    categorical = task.kind == "categorical"
+    is_object = task.kind == "object"
+    groups = None
+    n_groups = None
+    if task.groups is not None:
+        distinct_groups, group_codes = np.unique(task.groups[rows], return_inverse=True)
+        groups = group_codes.astype(np.int64)
+        n_groups = len(distinct_groups)
+
+    empty = TargetDesign(
+        name=task.name, kind=task.kind, role=task.role, source=task.source,
+        rows=rows, y=None if is_object else np.empty(
+            0, dtype=np.int64 if categorical else np.float64
+        ),
+        classes=None, groups=None, n_rows=len(rows), n_missing=n_missing,
+        removed_classes=(), n_rows_rare=0, n_rows_removed=n_missing, n_groups=n_groups,
+        n_classes=None, min_class_count=None, groups_per_class_min=None,
+        unreachable_classes=(), n_rows_unreachable=None, fold_scheme=None, n_folds=None,
+        seeds=seeds, fold_vectors=(), split_ids=(), unavailable=None,
+    )
+    if groups is not None:
+        scored_groups = len(np.unique(groups[scored]))
+        if scored_groups < MIN_GROUPS:
+            return replace(empty, unavailable=f"fewer than {MIN_GROUPS} groups ({scored_groups})")
+    if not scored.any():
+        return replace(empty, unavailable="no rows left")
+    if not is_object and kind == "holdout" and scored.all():
+        return replace(empty, unavailable="no train rows left")
+    if not is_object:
+        scored_distinct = np.unique(task.truth[rows[scored]])
+        if len(scored_distinct) < 2:
+            reason = (f"fewer than 2 classes ({len(scored_distinct)})" if categorical
+                      else "the target is constant")
+            return replace(empty, unavailable=reason)
+
+    y = None
+    classes = None
+    n_classes = None
+    min_class_count = None
+    groups_per_class_min = None
+    unreachable_classes = ()
+    n_rows_unreachable = None
+    if not is_object:
+        values = task.truth[rows]
+        distinct, codes = np.unique(values, return_inverse=True)
+        y = codes.astype(np.int64) if categorical else values.astype(np.float64)
+        if categorical:
+            classes = tuple(str(value) for value in distinct)
+            n_classes = len(classes)
+            min_class_count = int(np.bincount(y, minlength=n_classes).min())
+            if groups is not None:
+                groups_per_class_min = min(
+                    len(np.unique(groups[y == code])) for code in range(n_classes)
+                )
+            if kind == "holdout":
+                unreachable = scored & ~np.isin(y, y[~scored])
+                n_rows_unreachable = int(unreachable.sum())
+                unreachable_classes = tuple(classes[code] for code in np.unique(y[unreachable]))
+
+    fold_vectors = tuple(assignment.copy() for _ in seeds)
+    return replace(
+        empty, y=y, classes=classes, groups=groups, n_classes=n_classes,
+        min_class_count=min_class_count, groups_per_class_min=groups_per_class_min,
+        unreachable_classes=unreachable_classes, n_rows_unreachable=n_rows_unreachable,
+        fold_scheme=kind, n_folds=1, fold_vectors=fold_vectors,
+        split_ids=tuple(split_id(vector) for vector in fold_vectors),
+    )
 
 
-def make_splits(task, *, folds=5, seeds=(0,)):
-    """A fold split plan: kfold, group_kfold or leave_one_group_out (G2)."""
-    raise NotImplementedError("make_splits comes in G2")
+def _plan(
+    task: Task, design: TargetDesign, kind: str | None, training_cutoff: str | None = None,
+) -> SplitPlan:
+    """Build a plan from a design while preserving the task's item order."""
+    return SplitPlan(
+        task=task.name, kind=kind, item_ids=tuple(task.item_ids[i] for i in design.rows),
+        seeds=design.seeds, assignments=design.fold_vectors, split_ids=design.split_ids,
+        design=design, training_cutoff=training_cutoff,
+    )
 
 
-def holdout_split(task, test_items, *, seeds=(0,)):
-    """A holdout split plan (G2)."""
-    raise NotImplementedError("holdout_split comes in G2")
+def make_splits(task: Task, *, folds: int = 5, seeds: Sequence[int] = (0,)) -> SplitPlan:
+    """Build a plan with label-free folds.
+
+    Args:
+        task: Task with categorical or continuous truth.
+        folds: Requested number of folds.
+        seeds: Seeds used to assign folds.
+
+    Returns:
+        A plan retaining the design's fold scheme and assignments.
+    """
+    design = prepare_task(task, kind="kfold", folds=folds, seeds=seeds)
+    return _plan(task, design, design.fold_scheme)
 
 
-def external_split(task, *, training_cutoff=None):
-    """An external split plan: every item is scored, none is trained on (G2)."""
-    raise NotImplementedError("external_split comes in G2")
+def holdout_split(
+    task: Task, test_items: Iterable[str], *, seeds: Sequence[int] = (0,),
+) -> SplitPlan:
+    """Build a plan with fixed test items and remaining items used for training.
+
+    Args:
+        task: Task to split.
+        test_items: Non-empty test identifiers leaving at least one training item.
+        seeds: Seeds associated with copies of the fixed assignment.
+
+    Returns:
+        A holdout plan, possibly unavailable after checking scored truth.
+    """
+    design = prepare_task(task, kind="holdout", folds=1, seeds=seeds, test_items=test_items)
+    return _plan(task, design, "holdout")
+
+
+def external_split(task: Task, *, training_cutoff: str | None = None) -> SplitPlan:
+    """Build a plan that scores every kept item without training items.
+
+    Args:
+        task: Task to score.
+        training_cutoff: Optional description of the training cutoff.
+
+    Returns:
+        An external plan with seed zero and the supplied training cutoff.
+    """
+    design = prepare_task(task, kind="external", folds=1, seeds=(0,))
+    return _plan(task, design, "external", training_cutoff)
