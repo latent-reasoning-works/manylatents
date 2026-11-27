@@ -1,6 +1,6 @@
 # `manylatents.benchmarking` v0.1: implementation plan
 
-Status: draft, revised after review round 1, 2026-11-27. Branch `feat/evals-layers`. Base: `3ade43e`.
+Status: draft, revised after review rounds 1 and 2, 2026-11-27. Branch `feat/evals-layers`. Base: `3ade43e`.
 Contract: `docs/plans/2026-11-27-evals-layers-design.md` (the design). Where this plan and the design differ, the design
 wins, except for the decisions in section 1. Those are deliberate, and César must confirm them before G1 starts.
 
@@ -17,12 +17,16 @@ without a change to any number that `run_benchmark` returns.
 | G3a | `FoldPredictions` rename, the holdout fit in `readers.py`, `Producer`, `Predictions`, `ReaderProducer`, `GivenPredictions` | G2 |
 | G3b | Saved linear probes, `LoadedProbe`, the kNN reference | G3a |
 | G4a | `Measure` with `level` and `aggregate`, item measures, the registry | G3b |
-| G4b | `ScoreTable`, `score`, the files of a score table | G4a |
-| G4c | `ExternalScores`, `SuccessRule`, `BenchmarkSource`, `LoadedBenchmark`, `TableSource` | G4b |
+| G4b1 | `ScoreTable`, `score`, `protocol_id` | G4a |
+| G4b2 | `ScoreTable.write` and `ScoreTable.read` (CSV, JSON, npz) | G4b1 |
+| G4c | `ExternalScores`, `SuccessRule`, `BenchmarkSource`, `LoadedBenchmark`, `TableSource` | G4b2 |
 | G5a | Move the row builders to `stats.py`; the row fields `producer`, `stratum`, `null_kind` | G4c |
-| G5b | `Primary`, `summarize` over a score table that equals the golden rows | G5a |
-| G5c | Strata, the `fixed_predictions` null, the draws of holdout and external splits | G5b |
-| G5d | `model_minus_baseline`, `model_minus_model`, `merge_scores`, the refusals | G5c |
+| G5b1 | `Primary`; the value, the interval and the row fields from a score table | G5a |
+| G5b2 | `summarize`: the refit null, the decision, the legacy comparisons, `build_summary_manifest` | G5b1 |
+| G5c1 | The draws of holdout and external splits; `n_groups` and `chance` on the scored items | G5b2 |
+| G5c2 | Strata and item measures | G5c1 |
+| G5c3 | The `fixed_predictions` null, the external-scorer rule (D8), the note on a missing training cutoff | G5c2 |
+| G5d | `model_minus_baseline`, `model_minus_model`, `merge_scores`, the refusals | G5c3 |
 | G6a | `run_benchmark` on the layers; `protocol_id` in its manifest; `comparisons=` | G5d |
 | G6b | `Suite`, `digest`, `run_suite` | G6a |
 | G6c | The new `evaluate()` inputs (pre, fit scope, a mapping of layers) | G6b |
@@ -33,6 +37,9 @@ without a change to any number that `run_benchmark` returns.
 Run the groups one after another, in the order of the table. No two groups run at the same time. They share one
 worktree, one branch and one git index. Each brief starts with a pointer to sections 0, 1 and 2 of this plan. The
 builder reads them before the first commit, and the shared rules below apply to every commit of every group.
+
+Target size: a coding agent builds each brief, with its mutation checks, in about ten minutes. If a brief grows
+clearly past that while it is built, stop at a commit boundary and report.
 
 Shared rules:
 
@@ -88,12 +95,12 @@ default that this plan builds.
 | D3 | Rows need the producer and the stratum, and the null needs `null_kind`. The design convention puts `model` in a representation's `meta`, and a meta key may not be a row field. | Append three row fields at the end of `ROW_FIELDS`: `producer`, `stratum`, `null_kind`. Append `producer_a`, `producer_b`, `stratum` to `COMPARISON_FIELDS`. The score table column keeps the design name `model`. The schemas stay `row@1` and `comparison@1` (nothing is released). **Behaviour change:** the meta clash check of `run_benchmark` then refuses a representation whose `meta` has the key `producer`, `stratum` or `null_kind`. Today it accepts them. The CHANGELOG line says so, and G5a adds a test. | A row field named `model` would refuse `meta={"model": ...}`. Appending keeps every existing column in place. |
 | D4 | Design §5.1: `summarize` refuses rows whose suite digest differs. A Hydra multirun changes the algorithm per job, so the producers, and so `Suite.digest()`, differ per job. | Two digests. `Suite.digest()` hashes everything (tasks, splits, producers, measures, primary, options) and goes in the manifest of `run_suite` (`manifest["suite"]`). The score table carries `protocol_id`: the hash of the tasks, the split plans and the measure names, without producers or statistics options. Merging refuses a different `protocol_id` or `split_id`. `run_benchmark` builds no `Suite`, so its manifest gains `protocol_id` only, not a suite digest. | Jobs of one sweep share the protocol and differ in producers. A merge must accept them. |
 | D5 | Two jobs of a multirun both name their output `embedding`, and both have the same `pre` producers. | `merge_scores({label: table, ...})` prefixes the producers of `post` representations with `<label>:`. A `pre` producer that is in several tables is kept once if its predictions are equal, and refused if they differ. | Producer names must be unique in one table. The data matrix gives the same `pre` rows in every job. |
-| D6 | The refit null needs the fitted reader. A score table read from files has no producer. | `ScoreTable.write` also writes the kNN neighbour indices (`neighbors.npz`, int64, no pickle) and a `producers` section in `tasks.json` (G4b). A read table can revote kNN, so its `refit` null equals that of a direct run. A non-kNN reader primary read from files gets `null_kind = "fixed_predictions"`. | The default primary is kNN, so merged multirun rows equal the rows of each job. |
+| D6 | The refit null needs the fitted reader. A score table read from files has no producer. | `ScoreTable.write` also writes the kNN neighbour indices (`neighbors.npz`, int64, no pickle) and a `producers` section in `tasks.json` (G4b2). A read table can revote kNN, so its `refit` null equals that of a direct run. A non-kNN reader primary read from files gets `null_kind = "fixed_predictions"` (the rule is in G5b2). | The default primary is kNN, so merged multirun rows equal the rows of each job. |
 | D7 | Missing predictions. | A set measure needs a prediction for every scored item. Otherwise the row is `unavailable`, with the note `no prediction for <k> items`. An item measure declares `missing_value`. If it is None, the set value uses the items with `status = ok` and the note says `items_missing=<k>`. If it is a number, a missing item counts as that number. Zero `ok` items raise `MeasurementUnavailable("no scored items")`, in the value, in a resample and in a permutation. Success rules have `missing_value = 0.0`. | A model must not win by not predicting the hard items. A failed structure prediction is a failure. |
 | D8 | **Gap.** The `fixed_predictions` null permutes the truths and recomputes the measure. An item value from an external scorer (RMSD from a structure tool) cannot be recomputed for a permuted truth. | For a measure with `fn = None` (external), the null is unavailable. `null_kind = None`, `null_note = "null unavailable: item values come from an external scorer"`. A primary row then gets `not_decidable`. `model_minus_model` intervals are still reported. | The rule of the branch (no number without a defined procedure) wins over the design sentence in §5. César may want a different decision for structure benchmarks. |
 | D9 | Object tasks and folds. | An `object` task takes only a `holdout` or an `external` split in v0.1. A fold kind raises `ValueError`. An object task has no permutation plan in v0.1 (D16). | No producer in v0.1 trains on object truths. |
 | D10 | Design §6 maps `readers.py` to `producers.py` and `resample.py`, `null.py` to `stats.py`. | `folds.py` becomes `splits.py` (a pure rename in G2). `readers.py`, `resample.py` and `null.py` stay as internal modules. The new `producers.py` and `stats.py` import them. `readers.py` gains the holdout fit (G3a, its own commit). | Fewer moves, and each rule keeps its tests in place. |
-| D11 | Config group name and `api.run` argument. Design §5.1 says `configs/evals/` and `evals=`. Design §10 says no package is called `evals`. | The config group is `configs/benchmark/`. `api.run(targets=None, benchmark=None)` and `run_experiment(targets=None, benchmark=None)` take the same two arguments as `evaluate()`. `main.py` has `_instantiate_benchmark(cfg)`. | One name for one thing: the arguments of `evaluate()`. |
+| D11 | Config group name and `api.run` argument. Design §5.1 says `configs/evals/` and `evals=`. Design §10 says no package is called `evals`. | The config group is `configs/benchmark/`. `api.run(targets=None, benchmark=None)` and `run_experiment(targets=None, benchmark=None)` take the same two arguments as `evaluate()`. `main.py` has `_instantiate_benchmark(cfg)`. Design §8 puts a Hydra config group outside v0.1 and design §5.1 adds one: v0.1 has the group with the one file `default.yaml` (the evaluate options, D17), and the suite configs are later. `api.run` takes no config-group name for `benchmark` in v0.1 (unlike `metrics="<bundle>"`); it takes a mapping. | One name for one thing: the arguments of `evaluate()`. |
 | D12 | `run_experiment` puts the `evaluate()` result in `results["scores"]`, and the wandb block calls `float()` on each scalar. A `BenchmarkResult` there raises `TypeError`. | `run_experiment` pops `"benchmark"` from the evaluate result and stores it at `results["benchmark"]`. `results["scores"]` holds metric values only. | The wandb block and every consumer of `scores` stay unchanged. |
 | D13 | Layers in `evaluate()` (design §5.2). Paired differences between layers need a comparison of two `post` producers. | `run_benchmark` takes an optional `comparisons=` keyword. Its default is the legacy pair `("post_minus_pre", "reader_minus_baseline")`. `evaluate()` with a mapping of two or more layers adds `"model_minus_model"`. `model_minus_model` pairs two producers only when they have the same `stage`, and two reader producers only when they use the same reader. | The default call gives the golden rows. Comparing kNN on one layer with a linear reader on another layer means nothing. A pre-against-post pair would repeat `post_minus_pre`. |
 | D14 | A kNN probe (design §5.3). | `save_knn_reference` writes a JSON record (the training representation's fingerprint and content hash, the split id, the train item ids, `n_neighbors`). There is no loader in v0.1. | The design asks for a reference, not a copy. A loader needs the training representation, which a caller must supply; that is later. |
@@ -101,6 +108,7 @@ default that this plan builds.
 | D16 | Holdout and external splits: the reader fit and the index spaces of the draws. | The holdout fit is `fit_predict_holdout` in `readers.py` (G3a). The bootstrap and the `fixed_predictions` permutation plan run over the scored items; their group codes are re-encoded to 0..G-1 with `np.unique(..., return_inverse=True)`. The `refit` plan runs over the kept rows (train and test), and the scored positions are taken out after each refit. Object tasks have no plan in v0.1. For fold kinds the scored items are the kept rows, so every draw is today's draw. | The draws must be in the index space of the predictions, and the refit null must permute the labels that the refit reads. |
 | D17 | The shape of the config node (design §5.1 has a top-level `groups:`, a `benchmark:` key and a `metadata.batch` nuisance target). | `configs/benchmark/default.yaml` has `targets` (each target spec has its own optional `groups`) and `options` (instead of `benchmark`). It has no nuisance target, because `gaussian_blobs` has no metadata frame. | One node shape for every target spec; the default runs on the default dataset. |
 | D18 | `benchmark_id` and the new `comparisons=` argument. | `run_benchmark` puts `comparisons` in the manifest `arguments` only when it differs from the default. The default call keeps today's `arguments` and `benchmark_id`. | `benchmark_id` is in every golden row. |
+| D19 | The argument order of `Measure.fn`. Design §4.3 and §10 give `(prediction, truth)` for an item measure and `(predictions, truths)` for a set measure. | `fn` takes `(truth, prediction)` for an item measure and `(truths, predictions)` for a set measure: the order of the four measures of the branch (`fn(y_true, y_pred)`). This decision overrules design §4.3 and §10. | The four measures, `_null_fields` and every test of the branch call `fn(y_true, y_pred)`. The reverse order breaks `balanced_accuracy` and the other measures. |
 
 ## 2. The public API after G8
 
@@ -114,10 +122,11 @@ default that this plan builds.
  "Task", "SplitPlan", "make_splits", "holdout_split", "external_split",            # G2
  "Producer", "Predictions", "SeedPredictions", "ReaderProducer", "GivenPredictions", # G3a
  "LinearProbe", "fit_linear_probe", "LoadedProbe", "save_knn_reference",           # G3b
- "ScoreTable", "score", "SCORE_SCHEMA", "SCORE_FIELDS",                            # G4b
+ "ScoreTable", "score", "SCORE_SCHEMA", "SCORE_FIELDS",                            # G4b1
  "ExternalMeasure", "ExternalScores", "SuccessRule", "BenchmarkSource", "LoadedBenchmark",
  "TableSource",                                                                    # G4c
- "Primary", "summarize",                                                           # G5b
+ "Primary",                                                                        # G5b1
+ "summarize",                                                                      # G5b2
  "merge_scores",                                                                   # G5d
  "Suite", "run_suite"]                                                             # G6b
 ```
@@ -158,8 +167,8 @@ class Producer(Protocol):
     refit: bool
     def produce(self, task: Task, split: SplitPlan) -> Predictions: ...
     def fingerprint(self) -> str: ...
-    def row_fields(self, task: Task) -> dict: ...
-ReaderProducer(representation: Representation, reader: str | tuple[str, ReaderFactory])
+    def row_fields(self, task: Task, predictions: Predictions | None = None) -> dict: ...
+ReaderProducer(representation: Representation, reader: str | tuple[str, ReaderFactory] | ReaderSpec)
 GivenPredictions(name, predictions, *, stage=None, training_cutoff=None, target_seen=False, meta={})
 
 # probes.py (G3b)
@@ -168,9 +177,9 @@ LinearProbe.save(path) -> dict[str, Path]          # <path>.npz and <path>.json
 LoadedProbe(path, representation, *, name=None)    # a Producer
 save_knn_reference(path, *, representation, split, seed, fold=0, n_neighbors=15) -> Path
 
-# scores.py, sources.py (G4b, G4c)
+# scores.py, sources.py (G4b1, G4b2, G4c)
 score(task, split, predictions: Sequence[Predictions], measures: Sequence[str | Measure]) -> ScoreTable
-ScoreTable.write(folder) -> dict[str, Path]; ScoreTable.read(folder) -> ScoreTable
+ScoreTable.write(folder) -> dict[str, Path]; ScoreTable.read(folder) -> ScoreTable   # G4b2
 ScoreTable.with_success(rule: SuccessRule) -> ScoreTable
 ExternalMeasure(name, higher_is_better, missing_value=None)
 ExternalScores.read(source, *, task, split, measures) -> ScoreTable
@@ -181,7 +190,7 @@ class BenchmarkSource(Protocol):
 LoadedBenchmark(tasks, splits, producers, external, measures)
 TableSource(kinds: Mapping[str, str], *, scores_path=None, external_measures=(), name="table")
 
-# stats.py (G5b to G5d)
+# stats.py (G5b1 to G5d)
 Primary(measure: str | Mapping[str, str], reader: str | None = None,
         producers: tuple[str, ...] | None = None)
 summarize(table, *, primary, n_boot=1000, n_permutations=99, alpha=0.05, margin=0.05,
@@ -261,9 +270,16 @@ cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python tests
 
 It builds five fixtures and writes their outputs to the JSON file. The JSON key of a fixture is its name in the table.
 
+- `make_golden.py` exposes `build_fixtures() -> dict[str, dict]`. Each value holds the inputs and options of one
+  fixture (`representations`, `targets` and the keyword arguments of `run_benchmark`). The script writes the JSON only
+  under `if __name__ == "__main__":`; importing it writes nothing.
+- `test_golden.py` starts with the same `REPO` and `sys.path` lines and imports `build_fixtures` from
+  `tests.evals.golden.make_golden` (after step 2: `tests.benchmarking.golden.make_golden`). It rebuilds the inputs
+  with `build_fixtures()` and calls `run_benchmark` on each.
+
 | Fixture | Inputs | Options |
 |---|---|---|
-| `quick_start` | The quick start of `docs/evals.md`, verbatim: 600 rows, `data` (pre) and `embedding` (post, `fit_scope="all_rows"`), `cell_type` (signal) and `batch` (nuisance), both with `groups=donor` | defaults |
+| `quick_start` | The quick start of `docs/evals.md` without its `result.write(...)` line (so the script writes no data folder): 600 rows, `data` (pre) and `embedding` (post, `fit_scope="all_rows"`), `cell_type` (signal) and `batch` (nuisance), both with `groups=donor` | defaults |
 | `grouped_exact` | `make_grouped_classes(n_groups=6, rows_per_group=40)` from `conftest.py`; `pre` is X, `post` is `X[:, :2]`; one signal target with groups | `seeds=(0, 1)`, `n_boot=200`, `n_permutations=99` |
 | `continuous_subsample` | `make_blobs(n=300, n_classes=3, dim=6, seed=3)`; a continuous signal `X[:, 0] + noise`; a categorical nuisance with 12 missing values | `folds=4`, `max_rows=250`, `n_boot=100`, `n_permutations=19` |
 | `sparse_custom` | A 200 × 30 CSR matrix (`scipy.sparse.random(density=0.2, random_state=4)` plus a class signal in column 0) as `data` (pre); a dense post `embedding`; the target `Target("y", <the class codes as strings>, kind="categorical", source="derived")`; the post with `target_seen_by_pipeline={"y"}`; readers `{"baseline": None, "knn": None, "ridge": functools.partial(_ridge_factory)}`, where `_ridge_factory(kind, seed)` returns `RidgeClassifier()` for `categorical` and `Ridge()` for `continuous` | `n_boot=50`, `n_permutations=9` |
@@ -318,15 +334,29 @@ Run `make_golden.py` once, then the test. Commit the script, the JSON and the te
 - `tests/benchmarking/test_import.py`: the nav entry `{"Benchmarks": "benchmarking.md"}`, the page path, and the schema
   string.
 - `tests/benchmarking/test_result.py`: the three schema strings.
-- `tests/benchmarking/test_golden.py`: the import path and the path of the JSON file. The JSON file is unchanged (it
-  holds no schema name, see step 1).
+- `tests/benchmarking/test_golden.py`: the import path (`tests.benchmarking.golden.make_golden`) and the path of the
+  JSON file. The JSON file is unchanged (it holds no schema name, see step 1).
+- `git mv` moves only the tracked files. `manylatents/evals/__pycache__/` and `tests/evals/__pycache__/` are ignored
+  (`.gitignore`), so the folders `manylatents/evals/` and `tests/evals/` stay on disk, and a folder that holds only
+  `__pycache__` is still found as a namespace package by `importlib.util.find_spec`. After the `git mv` commands, run
+  `git status --ignored --short manylatents/evals tests/evals`. If it lists only `__pycache__` paths (marked `!!`),
+  remove the two folders:
+
+  ```
+  cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && rm -rf manylatents/evals tests/evals
+  ```
+
+  If it lists anything else, stop and report.
 - Module docstrings: `manylatents.evals` becomes `manylatents.benchmarking`. Nothing else in them changes.
 - Add `tests/benchmarking/test_layout.py`:
 
 | Test | Asserts |
 |---|---|
-| `test_no_evals_package` | `importlib.util.find_spec("manylatents.evals")` is None, and `manylatents/evals/` does not exist. |
-| `test_nothing_imports_the_old_name` | No `.py` file under `manylatents/` or `tests/benchmarking/` contains the string `manylatents.evals` or `tests.evals` followed by a non-identifier character. |
+| `test_no_evals_package` | `importlib.util.find_spec(OLD)` is None, and `manylatents/evals/` does not exist. The docstring says that a stale local `manylatents/evals/__pycache__/` folder makes this test fail on purpose (remove the folder). |
+| `test_nothing_imports_the_old_name` | No `.py` file under `manylatents/` or `tests/benchmarking/` contains `OLD` or `OLD_TESTS` followed by a non-identifier character. |
+
+The module builds the old names by concatenation, so that its own source does not hold them:
+`OLD = "manylatents." + "evals"` and `OLD_TESTS = "tests." + "evals"`. Both tests use only these constants.
 
 ### Step 3: the second import path of the measures (D1)
 
@@ -447,7 +477,8 @@ Rules, checked in `__post_init__`; each failure raises `ValueError` with the pre
   - `the target is constant` (continuous);
   - `fewer than 3 groups (<g>)` (`MIN_GROUPS`, when the task has groups).
   For `holdout`, `no train rows left` when every train item is missing. A single-class train set is not refused; the
-  reader counts it (G3a).
+  reader counts it (G3a). `design.groups` and `design.n_groups` cover the kept items (train and test). The row field
+  `n_groups` of a holdout counts the groups of the scored items only (G5c1).
 - For `object` tasks: only `holdout` and `external` (D9); `y = None`, `classes = None`, every item kept. The group
   refusal (`fewer than 3 groups`) holds; the class and constant refusals do not apply.
 
@@ -538,7 +569,10 @@ directly:
   `test_rows = (test,)`, `neighbor_rows = (train[ind],)`, both in the row space of `X`.
 - `holdout_knn_predict(neighbors, y, kind, n_classes=None) -> np.ndarray`: `y` has one entry per row of `X` (the kept
   rows). It votes (categorical, the smallest code on a tie) or averages (continuous) `y[neighbor_rows]`, and returns
-  one prediction per test row, in the order of `test`. The checks on `y` and `n_classes` are those of `knn_predict`.
+  one prediction per test row, in the order of `test`. The kind, dtype, sign and `n_classes` checks are those of
+  `knn_predict`. The length check of `knn_predict` (one entry per test row) does not apply, because `y` covers every
+  kept row. It is replaced by: `y` is 1-D and `len(y) > max(neighbor_rows.max(), test_rows.max())`, else
+  `ValueError("y must have one entry per kept row")`.
 - `fit_predict_holdout(spec, X, y, train, test, *, kind, seed, n_classes=None) -> FoldPredictions`: `y` has one entry
   per row of `X`. kNN: `holdout_neighbors` and `holdout_knn_predict`. Other readers: the estimator path of
   `out_of_fold` for one fold (the same factory call, the same `ConvergenceWarning` handling, the same single-class
@@ -578,23 +612,23 @@ class Predictions:
 ```
 
 `Predictions.meta` holds every fact about the producer that the statistics need, so that a table read from files
-(G4b) has them without the producer object. `produce` fills these keys:
+(G4b2) has them without the producer object. `produce` fills these keys:
 
 | Key | Value |
 |---|---|
 | `stage` | `pre`, `post` or None. |
 | `refit` | bool. |
 | `reader` | The reader name for a `ReaderProducer` (`baseline`, `knn`, `linear` or the custom name), else None. |
-| `row_fields` | `producer.row_fields(task)`. |
+| `row_fields` | `producer.row_fields(task, predictions)`, computed inside `produce` after the fit (see below). |
 | `fingerprint` | `producer.fingerprint()`. |
 | `params_hash`, `module_version` | As named. |
-| `training_cutoff` | The declared cutoff, or None. |
+| `training_cutoff` | `ReaderProducer` and `LoadedProbe`: `representation.meta.get("training_cutoff")`. `GivenPredictions`: its `training_cutoff` argument. |
 | `seconds` | The wall time of `produce`. |
 
 ### `Producer` protocol
 
 `name: str`; `stage: str | None` (`pre`, `post` or None); `refit: bool`; `produce(task, split) -> Predictions`;
-`fingerprint() -> str`; `row_fields(task) -> dict`.
+`fingerprint() -> str`; `row_fields(task, predictions=None) -> dict`.
 
 - `row_fields` returns the row fields that describe the producer: `representation`, `stage`, `reader`, `dim`, `sparse`,
   `fit_scope`, `target_seen_by_pipeline`, `reader_params`, and the `meta` keys. The statistics (G5) copy them into rows.
@@ -602,7 +636,8 @@ class Predictions:
 
 ### `ReaderProducer(representation, reader)`
 
-- `reader` is a built-in name or a `(name, factory)` pair. It becomes a `ReaderSpec` through `resolve_readers`.
+- `reader` is a built-in name, a `(name, factory)` pair, or a `ReaderSpec` (used as given; G6a passes the resolved
+  specs). A name or a pair becomes a `ReaderSpec` through `resolve_readers`.
 - `name = f"{representation.name}/{reader name}"`, `stage = representation.stage`, `refit = True`.
 - `produce(task, split)`:
   - The task's kind is `categorical` or `continuous`, else `ValueError`.
@@ -619,9 +654,15 @@ class Predictions:
   - fold kinds, kNN: `knn_predict(fold_result.neighbors, y_permuted, kind, n_classes)` (the rule of the branch);
   - holdout, kNN: `holdout_knn_predict(fold_result.neighbors, y_permuted, kind, n_classes)`;
   - other readers: `out_of_fold` or `fit_predict_holdout` again with the permuted codes.
-- `row_fields(task)`: the values `run.py` writes today: `representation`, `stage`, `reader`, `dim`, `sparse`,
-  `fit_scope`, `target_seen_by_pipeline = rep.saw(task.name)`, `reader_params` (JSON, with the kNN `k` used), and the
-  sorted `meta`.
+- `row_fields(task, predictions=None)`: the values `run.py` writes today: `representation`, `stage`, `reader`, `dim`,
+  `sparse`, `fit_scope`, `target_seen_by_pipeline = rep.saw(task.name)`, `reader_params`, and the sorted `meta`.
+  `reader_params` is `json.dumps(reader_params(spec, task.kind, sparse=rep.sparse, n_neighbors=k), sort_keys=True)`,
+  where `k` is the kNN `k` that was used, as `run.py` computes it today:
+  `k = min(sp.fold_result.neighbors.n_neighbors for sp in predictions.per_seed)` when the spec is the built-in `knn`,
+  `predictions` is given and `predictions.error` is None; else `k = None` (`reader_params` then records
+  `KNN_NEIGHBORS`). `k` depends on the fold sizes (`knn_size`) or on the holdout train size, so `produce` calls
+  `row_fields(task, predictions)` after the fit and stores the result in `meta["row_fields"]`. The producer keeps no
+  state.
 - `fingerprint()`: `sha12` of the reader name, `factory_name`, `result.fingerprint(rep)` and `content_hash(rep.array)`.
 - `content_hash`: the SHA-256 of the array bytes (dense: C-contiguous bytes and dtype and shape; CSR: data, indices,
   indptr, shape).
@@ -638,7 +679,7 @@ class Predictions:
   - `object`: kept as given (for example a path).
   - An item with no prediction, None or an empty string is missing (`missing[i] = True`; the value is 0 or nan).
   - An id in `predictions` that is not an item of the task raises `ValueError`.
-- `row_fields(task)`: `representation = None`, `stage`, `reader = None`, `dim = None`, `sparse = None`,
+- `row_fields(task, predictions=None)` (`predictions` is not used): `representation = None`, `stage`, `reader = None`, `dim = None`, `sparse = None`,
   `fit_scope = "external"`, `target_seen_by_pipeline = target_seen`, `reader_params = None`, and the sorted `meta`.
 - `fingerprint()`: `sha12` of the name and the sorted JSON of the predictions.
 
@@ -650,7 +691,8 @@ class Predictions:
 |---|---|
 | `test_reader_producer_matches_out_of_fold` | On `make_blobs(n=300)`, the `knn` and `linear` producers give the same values and counters as `out_of_fold` on the same design. |
 | `test_reader_producer_name_and_stage` | `name == "data/knn"`, `stage == "pre"`, `refit is True`. |
-| `test_reader_producer_meta` | `Predictions.meta` has every key of the meta table; `row_fields` equals `producer.row_fields(task)`. |
+| `test_reader_producer_meta` | `Predictions.meta` has every key of the meta table; `meta["row_fields"]` equals `producer.row_fields(task, pred)`; `meta["training_cutoff"]` equals `representation.meta["training_cutoff"]` when set, else None. |
+| `test_reader_params_record_the_k_used` | A holdout split with 10 train items: `reader_params` records `n_neighbors = 9`. A fold design whose smallest train fold has fewer than 16 rows (for example 2 classes of 10 rows and 4 folds: train folds of 15 rows): `reader_params` records `knn_size(fold)` (14), which equals `min` over seeds of `neighbors.n_neighbors`. A failed kNN block (a wide sparse representation) records `KNN_NEIGHBORS`. |
 | `test_reader_producer_refuses_misaligned_rows` | A representation with one row fewer than the task raises `ValueError`. |
 | `test_reader_producer_reports_unavailable` | A wide sparse representation (> 1,000 columns) with `knn` gives `Predictions.error` and does not raise. |
 | `test_knn_refit_values_equal_a_refit` | For a permuted label vector, `refit_values` equals `out_of_fold` refitted on it. |
@@ -679,6 +721,7 @@ cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m py
 | `ReaderProducer` fits on all kept rows | `test_holdout_producer_never_sees_a_test_item`, `test_reader_producer_matches_out_of_fold` |
 | `refit_values` on a holdout passes the scored labels instead of the kept-row labels | `test_holdout_refit_values_equal_a_refit` |
 | `GivenPredictions` maps an unseen label to code 0 | `test_given_predictions_encode_labels` |
+| `row_fields` always records `KNN_NEIGHBORS` | `test_reader_params_record_the_k_used` |
 
 ## 6. G3b: saved probes
 
@@ -710,9 +753,12 @@ the source representation, `dim`, `model`, `layer`, `pooling` (from the represen
 - `LinearProbe.predict(X)`: scale (`(X - mean) / scale`, or `X / scale` for sparse), then the linear map. Categorical:
   `argmax` of `X @ coef.T + intercept` for more than two classes, `(z > 0)` for two (as scikit-learn does). It returns
   class labels. Continuous: `X @ coef.T + intercept`.
-- `save(path)`: `np.savez(path.npz, mean=..., scale=..., coef=..., intercept=..., classes=np.array(classes, dtype=str))`
-  with no object arrays, and `path.json` with the record and the fields that are not arrays. It returns both paths.
-- `LinearProbe.load(path)`: `np.load(..., allow_pickle=False)` and `json.load`. A wrong `format` raises.
+- `save(path)`: `np.savez(path.npz, ...)` with the arrays `scale`, `coef`, `intercept`, and `mean` only when it is not
+  None (a sparse source has none). It writes no `classes` array and no object array. `path.json` holds the record and
+  the fields that are not arrays: `kind`, `with_mean`, and `classes` (a list of strings, or null for a continuous
+  task). It returns both paths.
+- `LinearProbe.load(path)`: `np.load(..., allow_pickle=False)` and `json.load`. `mean` is None when the npz has no
+  `mean`. A wrong `format` raises.
 
 `LoadedProbe(path, representation, *, name=None)` is a producer:
 
@@ -734,7 +780,7 @@ train item ids and `n_neighbors`. No array values.
 | Test | Asserts |
 |---|---|
 | `test_saved_probe_gives_the_same_predictions[categorical-2, categorical-3, continuous]` | After `save` and `LoadedProbe`, the predictions on new data equal `pipeline.predict` of the fitted pipeline. |
-| `test_probe_files_hold_no_pickle` | `np.load(path.npz, allow_pickle=False)` works; no array has `dtype == object`; the JSON parses. |
+| `test_probe_files_hold_no_pickle` | For a dense categorical source and a sparse source: `np.load(path.npz, allow_pickle=False)` works; no array has `dtype == object`; the sparse npz has no `mean`; the JSON parses and holds `classes` (null for a continuous probe). |
 | `test_probe_record_fields` | The record has the split id, the fingerprint, the dim, `model`, `layer`, `pooling` from meta, the measure names and the module version. |
 | `test_dimension_mismatch_is_refused` | A representation with another dim raises `ValueError` that names both dims. |
 | `test_loaded_probe_needs_an_external_split` | A holdout split raises. |
@@ -754,7 +800,7 @@ cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m py
 |---|---|
 | `LinearProbe.predict` leaves out the intercept | `test_saved_probe_gives_the_same_predictions` (all three) |
 | `LoadedProbe` skips the dim check | `test_dimension_mismatch_is_refused` |
-| `save` writes `classes` as an object array | `test_probe_files_hold_no_pickle` |
+| `save` writes `mean=None` into the npz (an object array) | `test_probe_files_hold_no_pickle` (with a sparse source) |
 | `fit_linear_probe` fits on all kept items | `test_saved_probe_gives_the_same_predictions` (compare with a pipeline fitted on the train items only) |
 
 ## 7. G4a: measures and the registry
@@ -790,7 +836,8 @@ class Measure:
 
 - The four measures of the branch: `level = "set"`, `kinds` of one kind, `higher_is_better = True`, the same `fn` and
   `chance` functions as today (`chance_none` stays a function that returns None). The argument order of `fn` stays
-  `(y_true, y_pred)`.
+  `(y_true, y_pred)` for a set measure and `(truth, prediction)` for an item measure (D19; this overrules design §4.3
+  and §10).
 - Property `kind`: the single kind when `kinds` has one element, else `ValueError`. Existing code and tests that read
   `measure.kind` keep working.
 - `__post_init__`: a set measure has `aggregate = None` and `missing_value = None`; an item measure has
@@ -802,7 +849,7 @@ class Measure:
   `ITEM_MEASURES`. `get_measure(name)` looks in both and raises `KeyError` with the known names. `register_measure(m)`
   refuses a name already registered. `list_measures()` returns the sorted names. `measures_for(kind)` and `PRIMARY`
   are unchanged.
-- Row field `higher_is_better` (G5b) is `(role == "signal") == measure.higher_is_better`. For the four set measures this
+- Row field `higher_is_better` (G5b1) is `(role == "signal") == measure.higher_is_better`. For the four set measures this
   equals today's `role == "signal"`. It describes the row and is not an input to the null or the decision (D15).
 
 ### Tests
@@ -833,22 +880,22 @@ cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m py
 | `correct` returns 1.0 for different codes | `test_item_measures` |
 | `Measure.kind` returns the first element of a multi-kind set | `test_set_measures_keep_their_values` or `test_measure_checks` (add the assert to one of them) |
 
-## 8. G4b: the score table and its files
+## 8. G4b1: the score table
 
 ### Goal
 
-The score table is the contract between the producers and the statistics. It round-trips through plain files.
+The score table is the contract between the producers and the statistics. This brief builds the table in memory and
+its `protocol_id`. G4b2 writes and reads it.
 
 ### Commits
 
 1. `feat(benchmarking): the score table and score()`.
-2. `feat(benchmarking): ScoreTable.write and read (CSV, JSON, npz)`.
 
 ### Files
 
 - `manylatents/benchmarking/scores.py` (new): `SCORE_SCHEMA`, `SCORE_FIELDS`, `ScoreTable`, `score`,
   `protocol_id(...)`.
-- `manylatents/benchmarking/__init__.py`: append the G4b names.
+- `manylatents/benchmarking/__init__.py`: append the G4b1 names.
 
 ### The score table
 
@@ -872,20 +919,65 @@ The score table is the contract between the producers and the statistics. It rou
 | `tasks` | `dict[str, Task]`. |
 | `splits` | `dict[str, SplitPlan]`, one per task. |
 | `predictions` | `dict[tuple[str, str], Predictions]`, keyed by (task, model). |
-| `producers` | `dict[str, Producer]`; empty after `read`. |
+| `producers` | `dict[str, Producer]`; empty after `read` (G4b2). |
 | `measures` | `dict[str, Measure]`. |
 | `protocol_id` | `protocol_id(tasks, splits, measures)` (D4). |
 
 - `protocol_id`: `sha12` of the sorted JSON of, per task: name, kind, role, source, the SHA-256 of the item ids, of the
   truth (codes and classes, or floats as `repr`, or `str` of each object), of the groups and of the strata, and the
-  split kind, `split_ids` and `training_cutoff`; plus the sorted measure names.
+  split kind, `split_ids` and `training_cutoff`; plus the sorted measure names. Because it hashes the `split_ids`, a
+  change of folds changes both `split_id` and `protocol_id`.
 - `score(task, split, predictions, measures) -> ScoreTable`: every `Predictions` has `task == task.name` and
   `split_id == split.split_id`, else `ValueError("predictions were made on another split")`. Model names are unique,
   else `ValueError`. Measures may be names (looked up with `get_measure`) or `Measure` objects.
 - `ScoreTable.concat(other)`: the same `protocol_id` is needed for a task in both; the rows are concatenated; the
   mappings are merged; a duplicate (task, model) raises.
 
-### Files of a score table (commit 2)
+### Tests
+
+`tests/benchmarking/test_scores.py`:
+
+| Test | Asserts |
+|---|---|
+| `test_item_rows_one_per_item_and_seed` | With 2 seeds and 50 items, `absolute_error` gives 100 rows with `fold`, `group` and `stratum` filled. |
+| `test_set_rows_have_no_value` | `balanced_accuracy` gives one row per seed and model, `value` None, `status` ok. |
+| `test_failed_producer_rows_are_unavailable` | A `Predictions` with `error` gives `status = "unavailable"` and the error in `note`. |
+| `test_score_refuses_another_split` | A `Predictions` with another `split_id` raises. |
+| `test_missing_prediction_is_a_status` | A `GivenPredictions` without one item gives `status = "missing"` and `value` None for that item. |
+| `test_protocol_id_ignores_producers` | Two tables with the same tasks, splits and measures and different models have the same `protocol_id`; a changed truth changes it; a changed fold count changes it. |
+| `test_concat_refuses_a_duplicate_model` | `concat` of two tables with the same (task, model) raises. |
+
+### Test command
+
+```
+cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_scores.py -q
+cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+```
+
+### Mutations
+
+| Mutation | Tests that must fail |
+|---|---|
+| `score` fills a set row's `value` with the measure on all items | `test_set_rows_have_no_value` |
+| `protocol_id` includes the model names | `test_protocol_id_ignores_producers` |
+| `protocol_id` leaves out the `split_ids` | `test_protocol_id_ignores_producers` |
+| `concat` keeps the second of two duplicate models | `test_concat_refuses_a_duplicate_model` |
+
+## 9. G4b2: the files of a score table
+
+### Goal
+
+A score table round-trips through plain files, with every fact that the statistics need (D6).
+
+### Commits
+
+1. `feat(benchmarking): ScoreTable.write and read (CSV, JSON, npz)`.
+
+### Files
+
+- `manylatents/benchmarking/scores.py`: `ScoreTable.write`, `ScoreTable.read`.
+
+### Files of a score table
 
 `ScoreTable.write(folder)` writes four files and returns their paths:
 
@@ -905,7 +997,8 @@ The docs say that `write` writes truths.
 
 `ScoreTable.read(folder)` rebuilds everything except `producers`:
 
-- It checks the schema name and the `protocol_id` (recomputed), and raises on a mismatch.
+- It checks the schema name and the `protocol_id` (recomputed from the read tasks, splits and measures), and raises
+  `ValueError` on a mismatch.
 - `Predictions.meta` gets the stored producer keys back. `SeedPredictions.fold_result` is a `FoldPredictions` with the
   values, the counters and, for kNN, the `FoldNeighbors` rebuilt from `neighbors.npz`.
 - A measure is rebuilt with `get_measure(name)` when it is registered and its `fn` is not None. A measure with
@@ -913,23 +1006,19 @@ The docs say that `write` writes truths.
 
 ### Tests
 
-`tests/benchmarking/test_scores.py`:
+`tests/benchmarking/test_scores_files.py`:
 
 | Test | Asserts |
 |---|---|
-| `test_item_rows_one_per_item_and_seed` | With 2 seeds and 50 items, `absolute_error` gives 100 rows with `fold`, `group` and `stratum` filled. |
-| `test_set_rows_have_no_value` | `balanced_accuracy` gives one row per seed and model, `value` None, `status` ok. |
-| `test_failed_producer_rows_are_unavailable` | A `Predictions` with `error` gives `status = "unavailable"` and the error in `note`. |
-| `test_score_refuses_another_split` | A `Predictions` with another `split_id` raises. |
-| `test_missing_prediction_is_a_status` | A `GivenPredictions` without one item gives `status = "missing"` and `value` None for that item. |
 | `test_write_read_round_trip` | After `write` and `read`: rows, truths, predictions, assignments and `protocol_id` are equal; kNN neighbours are equal; every stored `Predictions.meta` key (stage, refit, reader, row_fields, fingerprint, seconds, training_cutoff) is equal; the fold counters per seed are equal; an external measure comes back with `fn = None`. |
-| `test_written_files_hold_no_pickle` | `neighbors.npz` loads with `allow_pickle=False`. |
-| `test_protocol_id_ignores_producers` | Two tables with the same tasks, splits and measures and different models have the same `protocol_id`; a changed truth changes it. |
+| `test_written_files_hold_no_pickle` | `neighbors.npz` loads with `allow_pickle=False`; `tasks.json` parses with `json.load`. |
+| `test_read_refuses_a_changed_truth` | Edit one truth in `tasks.json`: `read` raises and names `protocol_id`. |
+| `test_read_refuses_another_schema` | Edit the schema name in `tasks.json`: `read` raises. |
 
 ### Test command
 
 ```
-cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_scores.py -q
+cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_scores_files.py tests/benchmarking/test_scores.py -q
 cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
 ```
 
@@ -937,12 +1026,11 @@ cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m py
 
 | Mutation | Tests that must fail |
 |---|---|
-| `score` fills a set row's `value` with the measure on all items | `test_set_rows_have_no_value` |
-| `protocol_id` includes the model names | `test_protocol_id_ignores_producers` |
 | `read` skips `neighbors.npz` | `test_write_read_round_trip` |
 | `write` leaves out the fold counters | `test_write_read_round_trip` |
+| `read` takes the stored `protocol_id` without recomputing it | `test_read_refuses_a_changed_truth` |
 
-## 9. G4c: external scores, success rules and sources
+## 10. G4c: external scores, success rules and sources
 
 ### Goal
 
@@ -980,8 +1068,8 @@ External per-item scores and a reference table format come in through the same s
 `SuccessRule(name, all_of, missing_value=0.0)`: `all_of` is a tuple of `(measure, op, threshold)` with `op` in
 `("<", "<=", ">", ">=")`. `ScoreTable.with_success(rule)` adds item rows for the measure `name`: 1.0 when every
 condition holds on the item's `ok` values, 0.0 when one fails, `status = "missing"` when an input is not `ok`. The rule
-registers `Measure(name, "item", ..., higher_is_better=True, fn=None, aggregate="mean", missing_value=0.0)` in the
-table's `measures`. The design's example is `SuccessRule("success", (("rmsd", "<", 2.0), ("lddt_pli", ">", 0.8)))`.
+registers `Measure(name, "item", frozenset(TASK_KINDS), higher_is_better=True, fn=None, aggregate="mean",
+missing_value=0.0)` in the table's `measures`. The design's example is `SuccessRule("success", (("rmsd", "<", 2.0), ("lddt_pli", ">", 0.8)))`.
 
 ### `BenchmarkSource` and `TableSource`
 
@@ -1040,7 +1128,7 @@ cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m py
 | `with_success` treats a missing input as a pass | `test_success_rule` |
 | `TableSource` keeps the first truth of an item without the check | `test_table_source_refuses_inconsistent_truth` |
 
-## 10. G5a: move the row builders; the new row fields
+## 11. G5a: move the row builders; the new row fields
 
 ### Goal
 
@@ -1068,7 +1156,7 @@ fields `producer`, `stratum`, `null_kind`, `producer_a`, `producer_b` (D3).
 - `null_kind`: the kind of null that the procedure uses for the row. It is set on every primary row, also when there
   are no null values; the reason is in `null_note` as today (`null_off`, `null unavailable: <plan error>`, or a row
   that is unavailable). In `run.py` every primary row has `null_kind = "refit"`. Non-primary rows have
-  `null_kind = None`. The kinds of other producers come in G5c.
+  `null_kind = None`. The kinds of other producers come in G5b2 and G5c3.
 - Comparisons fill `producer_a`, `producer_b` and `stratum = "all"`.
 - The meta clash check now also refuses the meta keys `producer`, `stratum` and `null_kind` (D3, a behaviour change
   that the CHANGELOG line of G8 names).
@@ -1100,57 +1188,49 @@ cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m py
 | `stratum` is None on rows | `test_golden_new_fields` |
 | The clash check uses the old `ROW_FIELDS` | `test_meta_keys_that_are_new_row_fields_are_refused` |
 
-## 11. G5b: `summarize` over a score table
+## 12. G5b1: `Primary`, and the value rows of a score table
 
 ### Goal
 
-`summarize` makes the rows, the comparisons and the manifest from a score table, with every rule of the branch. On the
-tables of the golden fixtures it gives the golden rows. This group has fold kinds, the stratum `all`, the `refit` null
-and the legacy comparisons only.
+From a score table, build per (task, model, measure) the value, the bootstrap interval and every row field except the
+null fields and the decision. On the tables of the golden fixtures these fields equal the golden rows. This brief has
+fold kinds and the stratum `all` only. G5b2 adds the null, the decision, the comparisons and the public `summarize`.
 
 ### Commits
 
-1. `feat(benchmarking): Primary and summarize over a score table`.
+1. `feat(benchmarking): Primary and the value rows of a score table`.
 
 ### Files
 
-- `manylatents/benchmarking/stats.py`: `Primary`, `summarize`, `build_summary_manifest`.
-- `manylatents/benchmarking/result.py`: `BenchmarkResult` gains `scores: ScoreTable | None = None` (a dataclass field
-  with a default, so `BenchmarkResult(rows, comparisons, manifest)` still works). `write` writes the score table to
-  `folder/"scores"` when `scores` is set.
-- `manylatents/benchmarking/__init__.py`: append `Primary`, `summarize`.
+- `manylatents/benchmarking/stats.py`: `Primary`, `_value_rows`.
+- `manylatents/benchmarking/__init__.py`: append `Primary`.
+- `tests/benchmarking/conftest.py`: the plain function `fixture_table(name) -> tuple[ScoreTable, dict]`. It takes the
+  inputs of `build_fixtures()[name]` (G1) and builds the table as G6a steps 1 to 5 do: `target.as_task(item_ids)`,
+  `make_splits`, one `ReaderProducer(rep, spec)` per representation and reader (representation-major), `produce`,
+  `score` with `measures_for(task.kind)`, concatenated over tasks. It returns the table and the fixture's options. It is
+  not used for `continuous_subsample` (no subsample here).
 
 ### `Primary`
 
 `Primary(measure, reader=None, producers=None)`: `measure` is one name, or a mapping from task kind to name. A row is
 primary when its stratum is `"all"`, its measure is the primary measure of its task's kind, and either `reader` is set
 and the producer's `meta["reader"]` equals it, or `producers` is set and contains the producer's name, or both are
-None (every producer). `run_benchmark` uses `Primary({kind: m for kind, (_, m) in PRIMARY.items()}, reader="knn")`,
-which equals `is_primary` today.
+None (every producer). Both set raises `ValueError`. `run_benchmark` uses
+`Primary({kind: m for kind, (_, m) in PRIMARY.items()}, reader="knn")`, which equals `is_primary` today.
 
-### `summarize(table, *, primary, n_boot=1000, n_permutations=99, alpha=0.05, margin=0.05, by_stratum=True, comparisons=("post_minus_pre", "model_minus_baseline", "model_minus_model"), baseline=None)`
+### `_value_rows(table, *, primary, n_boot, alpha, margin) -> list[tuple[dict, np.ndarray | None]]`
 
-Checks first:
-
-- `n_boot`, `n_permutations`, `alpha`, `margin` with the shared helper of G5a (same messages).
-- Every `Predictions` of a task has the task's `split_id`, else `ValueError("predictions of <model> were made on
-  another split")`.
-- The table has one `protocol_id` per task (a merged table carries a set; more than one raises
-  `ValueError("score tables of different protocols")`).
-- A primary measure with `higher_is_better = False` raises the `ValueError` of D15, for any task role.
-- `baseline`, when given, is a model of the table. The comparison rules are in G5d.
+Internal. One `(row, stats)` pair per (task, model, measure): task in table order, then model in table order, then
+measure in table order. `stats` is the bootstrap vector, or None without an interval.
 
 Producer facts come from `Predictions.meta` only (G3a): the stage, the reader, the row fields, the counters. The
-producer object, when `table.producers` has it, gives `refit_values` only.
+producer object is not read here.
 
-Per task (in table order), the shared draws. For fold kinds they are exactly the calls of `run.py` today:
+Per task, the shared bootstrap. For fold kinds it is exactly the call of `run.py` today:
+`boot = draw_bootstrap(n_kept, design.groups, n_boot, rng_for(seeds[0], task.name, 0))` when `n_boot > 0` and the
+design is available.
 
-- `boot = draw_bootstrap(n_kept, design.groups, n_boot, rng_for(seeds[0], task.name, 0))` when `n_boot > 0` and the
-  design is available.
-- `plan = plan_permutations(design.y, design.groups, n_permutations, rng_for(seeds[0], task.name, 1))` when
-  `n_permutations > 0` and the design is available. A `MeasurementUnavailable` becomes `plan_error`, as today.
-
-Per (task, model, measure), one row with `stratum = "all"`. The value and the bootstrap statistic:
+Per (task, model, measure), the value and the bootstrap statistic:
 
 - Value: `mean over seeds of fn(y, p[seed])`, where `y` is the full kept-row truth vector in its stored order.
 - Bootstrap statistic on resample `b`: `idx = boot.rows(b)`, unchanged, and the same mean over seeds on `y[idx]` and
@@ -1158,29 +1238,18 @@ Per (task, model, measure), one row with `stratum = "all"`. The value and the bo
 
 Row fields:
 
-- The design fields come from the split's `TargetDesign` as today.
-- The producer fields come from `Predictions.meta["row_fields"]`. `producer` is the model name.
+- The design fields come from the split's `TargetDesign` as today, `chance` included
+  (`measure.chance(design.y)` when the design is available).
+- The producer fields come from `Predictions.meta["row_fields"]`. `producer` is the model name. `stratum = "all"`.
 - `cell_id` is `cell_id(representation, target, reader, measure)` for a reader producer (today's value) and
   `cell_id(model, target, "", measure)` otherwise.
 - `higher_is_better`: see G4a. `descriptive`: `target_seen_by_pipeline` or `source == "derived"`, as today.
+- `primary`: from `Primary`. `alpha` and `margin` are set on primary rows only, as today.
 - `seconds`: `meta["seconds"]` plus the scoring time of the block.
 - Notes: the fold counters as today (`single_class_train_folds=`, `convergence_warning_folds=`). For a set measure with
   a missing prediction: `status = "unavailable"`, `note = "no prediction for <k> items"` (D7).
-- The null: `null_kind = "refit"` for a producer with `meta["refit"]` true whose `refit_values` is available (the
-  producer is in the table, or the reader is kNN and the neighbours were read). The null statistic for permutation `j`
-  is `mean over seeds of fn(y_j[scored], refit_values(pred, y_j)[seed])`, as `_null_fields` does today. The unit,
-  `exact`, `n_permutations`, `p_value`, `min_attainable_p`, `null_summary` and `null_note` are computed exactly as
-  `_null_fields` does today.
-- The decision: `decide(...)` with today's arguments.
-
-Comparisons in this group: `post_minus_pre` and `reader_minus_baseline`, with the current loops and `_comparison`
-(G5d adds the other kinds and the skip rules).
-
-The manifest: `build_summary_manifest` returns `schemas` (row, comparison, manifest, score), `benchmark_id`,
-`module_version`, `anonymized = False`, `versions`, `arguments` (the summarize options and `primary`), `tasks` (the
-current `_manifest_target` fields per task, plus `kind`, `split_kind`, `training_cutoff`), `producers` (name, stage,
-fingerprint, meta), `protocol_id`. `benchmark_id = sha12` of the sorted JSON of `module_version`, `arguments`, `tasks`,
-`producers` and `protocol_id`. `run_benchmark` keeps `build_manifest` (G6a), so its `benchmark_id` does not change.
+- The null fields (`null_mean`, `null_sd`, `null_quantile`, `null_unit`, `n_permutations`, `exact`, `p_value`,
+  `min_attainable_p`, `null_note`), `null_kind` and `decision` are None. G5b2 fills them.
 
 ### Tests
 
@@ -1188,11 +1257,10 @@ fingerprint, meta), `protocol_id`. `benchmark_id = sha12` of the sorted JSON of 
 
 | Test | Asserts |
 |---|---|
-| `test_summarize_equals_the_current_rows[quick_start, grouped_exact, unavailable_paths/main]` | Building reader producers and a score table by hand and calling `summarize(..., comparisons=("post_minus_pre", "reader_minus_baseline"), by_stratum=False, primary=<the run_benchmark primary>)` gives rows and comparisons whose recorded fields equal the golden ones (except `benchmark_id`, which comes from another manifest). |
-| `test_lower_is_better_primary_is_refused` | A continuous task with `Primary("absolute_error")` raises the D15 `ValueError`; so does a nuisance task with it. With `Primary("spearman")` the `absolute_error` rows are reported with `decision == "reported"`. |
-| `test_set_measure_with_a_missing_prediction_is_unavailable` | One missing prediction makes a `balanced_accuracy` row `unavailable` with `no prediction for 1 items`. |
-| `test_summarize_refuses_mixed_split_ids` | A `Predictions` with another split id raises. |
-| `test_read_table_gives_the_same_rows` | `write` and `read` of the `grouped_exact` table, then `summarize`: the rows equal those of the direct table (the kNN `refit` null from the read neighbours). |
+| `test_value_rows_equal_the_current_rows[quick_start, grouped_exact, unavailable_paths/main]` | `_value_rows(fixture_table(name), primary=<the run_benchmark primary>, ...)` with the fixture's options. Pair each row with its golden row by `cell_id` (the orders differ: G6a reorders). Same count; every recorded field is equal except `benchmark_id` and the keys `NULL_AND_DECISION_KEYS` (the nine null fields and `decision`, a tuple in the test). |
+| `test_value_rows_leave_the_null_empty` | On `grouped_exact`, every null field, `null_kind` and `decision` is None. |
+| `test_primary_by_reader_and_by_producers` | `Primary("balanced_accuracy", producers=("embedding/linear",))` marks only that producer's rows; `reader="knn"` marks the kNN rows; both set raises. |
+| `test_set_measure_with_a_missing_prediction_is_unavailable` | One missing prediction (a `GivenPredictions` without one item) makes a `balanced_accuracy` row `unavailable` with `no prediction for 1 items`. |
 
 ### Test command
 
@@ -1205,25 +1273,128 @@ cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m py
 
 | Mutation | Tests that must fail |
 |---|---|
-| Draw a bootstrap per model instead of per task | `test_summarize_equals_the_current_rows` |
-| The bootstrap statistic sorts `idx` first | `test_summarize_equals_the_current_rows` |
-| The D15 check is skipped | `test_lower_is_better_primary_is_refused` |
-| A read table falls back to `fixed_predictions` for kNN | `test_read_table_gives_the_same_rows` |
+| Draw a bootstrap per model instead of per task | `test_value_rows_equal_the_current_rows` |
+| The bootstrap statistic sorts `idx` first | `test_value_rows_equal_the_current_rows` |
+| `Primary` ignores `producers` | `test_primary_by_reader_and_by_producers` |
+| A set measure scores only the items that have a prediction | `test_set_measure_with_a_missing_prediction_is_unavailable` |
 
-## 12. G5c: strata, the `fixed_predictions` null, holdout and external draws
+## 13. G5b2: `summarize` over a score table
 
 ### Goal
 
-Rows per stratum, a null for producers that cannot refit, and draws in the right index space for holdout and external
-splits (D16).
+`summarize` makes the rows, the comparisons and the manifest from a score table, with every rule of the branch. On the
+tables of the golden fixtures it gives the golden rows and comparisons. This brief has fold kinds, the stratum `all`,
+the `refit` null and the legacy comparisons only.
+
+### Commits
+
+1. `feat(benchmarking): summarize with the refit null, the decision, the legacy comparisons and the manifest`.
+
+### Files
+
+- `manylatents/benchmarking/stats.py`: `summarize`, `build_summary_manifest`, `_null_kind`.
+- `manylatents/benchmarking/result.py`: `BenchmarkResult` gains `scores: ScoreTable | None = None` (a dataclass field
+  with a default, so `BenchmarkResult(rows, comparisons, manifest)` still works). `write` writes the score table to
+  `folder/"scores"` when `scores` is set.
+- `manylatents/benchmarking/__init__.py`: append `summarize`.
+
+### `summarize(table, *, primary, n_boot=1000, n_permutations=99, alpha=0.05, margin=0.05, by_stratum=True, comparisons=("post_minus_pre", "model_minus_baseline", "model_minus_model"), baseline=None)`
+
+Checks first, in this order:
+
+1. `n_boot`, `n_permutations`, `alpha`, `margin` with the shared helper of G5a (same messages).
+2. Per task, `split_id` first: every `Predictions` of the task has the task's `split_id`, else
+   `ValueError("predictions of <model> were made on another split: split_id differs")`.
+3. Then `protocol_id`: the table has one `protocol_id` per task (a merged table carries a set; more than one raises
+   `ValueError("score tables of different protocols: protocol_id differs")`). A change of folds also changes
+   `protocol_id` (G4b1), so the `split_id` check must come first; otherwise a fold change is reported as a protocol
+   change.
+4. A primary measure with `higher_is_better = False` raises the `ValueError` of D15, for any task role.
+5. `baseline`, when given, is a model of the table. The comparison rules are in G5d.
+
+Then `_value_rows` (G5b1), and per task the shared permutation plan. For fold kinds it is exactly the call of `run.py`
+today: `plan = plan_permutations(design.y, design.groups, n_permutations, rng_for(seeds[0], task.name, 1))` when
+`n_permutations > 0` and the design is available. A `MeasurementUnavailable` becomes `plan_error`, as today.
+
+The null kind (`_null_kind`), set on primary rows only (None elsewhere):
+
+- `"refit"` when `meta["refit"]` is true and `meta["reader"] == "knn"`, whether or not the producer failed; or when the
+  producer object is in `table.producers` and its `refit` is true.
+- Otherwise `"fixed_predictions"`.
+- So a failed kNN primary row has `null_kind = "refit"` in its own job and after `write`/`read` or `merge_scores`, and a
+  non-kNN reader primary read from files has `"fixed_predictions"` (D6).
+
+The null fields:
+
+- `refit`: the null statistic for permutation `j` is `mean over seeds of fn(y_j, refit(y_j)[seed])`, as `_null_fields`
+  does today. `refit` is the producer's `refit_values(pred, y_j)` when the producer is in the table; else (kNN read from
+  files) the same votes from the read neighbours: `knn_predict(fold_result.neighbors, y_j, kind, n_classes)` per seed.
+- `fixed_predictions`: G5c3 builds it. Until then, `summarize` raises
+  `NotImplementedError("the fixed_predictions null comes in G5c3")` only when this null would be computed
+  (`n_permutations > 0`, a plan, and `status == "ok"`). No test of this brief reaches it.
+- The unit, `exact`, `n_permutations`, `p_value`, `min_attainable_p`, `null_summary` and `null_note` are computed
+  exactly as `_null_fields` does today (`null_off`, `null unavailable: <plan error>`).
+- The decision: `decide(...)` with today's arguments (`few_groups = interval_note(design.n_groups) is not None`).
+
+Comparisons in this brief: `post_minus_pre` and `reader_minus_baseline`, with the current loops and `_comparison`.
+The table has no producer objects to loop over, so the loop orders come from the models:
+
+- The reader order is the order of first appearance of `meta["reader"]` in model order.
+- The representation order is the order of first appearance of `row_fields["representation"]` in model order.
+- `run_benchmark` builds the models representation-major, then reader (G6a step 3), so these orders equal today's.
+
+G5d adds the other kinds and the skip rules.
+
+The manifest: `build_summary_manifest` returns `schemas` (row, comparison, manifest, score), `benchmark_id`,
+`module_version`, `anonymized = False`, `versions`, `arguments` (the summarize options and `primary`), `tasks`,
+`producers` (name, stage, fingerprint, meta), `protocol_id`. Each entry of `tasks` is
+`_manifest_target(task, design, plan)` (the moved builder of G5a, with the refit plan) plus the keys `split_kind` and
+`training_cutoff`. `benchmark_id = sha12` of the sorted JSON of `module_version`, `arguments`, `tasks`, `producers`
+and `protocol_id`. `run_benchmark` keeps `build_manifest` and reuses these `tasks` entries without the two added keys
+(G6a step 8), so its `benchmark_id` does not change.
+
+### Tests
+
+`tests/benchmarking/test_stats.py` gains:
+
+| Test | Asserts |
+|---|---|
+| `test_summarize_equals_the_current_rows[quick_start, grouped_exact, unavailable_paths/main]` | `summarize(fixture_table(name), comparisons=("post_minus_pre", "reader_minus_baseline"), by_stratum=False, primary=<the run_benchmark primary>, <the fixture's options>)`. Pair rows with golden rows by `cell_id`, and comparisons by `pair_id`. Every recorded field is equal except `benchmark_id` (it comes from another manifest). |
+| `test_lower_is_better_primary_is_refused` | A continuous task with `Primary("absolute_error")` raises the D15 `ValueError`; so does a nuisance task with it. With `Primary("spearman")` the `absolute_error` rows are reported with `decision == "reported"`. |
+| `test_summarize_refuses_mixed_split_ids` | A `Predictions` with another split id raises, and the message names `split_id`. |
+| `test_read_table_gives_the_same_rows[grouped_exact, unavailable_paths/main]` | `write` and `read` of the table, then `summarize`: the rows equal those of the direct table (the kNN `refit` null from the read neighbours). In `unavailable_paths/main`, the failed kNN primary row on `data` has `null_kind == "refit"` in both. |
+| `test_null_kind_follows_meta` | On `grouped_exact` with `Primary(..., reader="linear")` and `n_permutations=0`: the direct table gives `null_kind == "refit"`, the read table gives `"fixed_predictions"`. |
+| `test_summary_manifest` | The manifest has the four schemas and `protocol_id`; each `tasks` entry has the keys of `_manifest_target` plus `split_kind` and `training_cutoff`; `benchmark_id` changes when `n_boot` changes and when one truth changes. |
+
+### Test command
+
+```
+cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_stats.py tests/benchmarking/test_golden.py -q
+cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+```
+
+### Mutations
+
+| Mutation | Tests that must fail |
+|---|---|
+| The refit null compares the refit votes with the unpermuted truth | `test_summarize_equals_the_current_rows[grouped_exact]` |
+| The D15 check is skipped | `test_lower_is_better_primary_is_refused` |
+| A read table falls back to `fixed_predictions` for kNN | `test_read_table_gives_the_same_rows`, `test_null_kind_follows_meta` |
+| `_null_kind` needs the producer object for `refit` (a failed read kNN row gets `fixed_predictions`) | `test_read_table_gives_the_same_rows[unavailable_paths/main]` |
+| `benchmark_id` leaves out `protocol_id` | `test_summary_manifest` |
+
+## 14. G5c1: the draws of holdout and external splits
+
+### Goal
+
+Draws in the index space of the predictions for holdout and external splits (D16), and the row fields that count the
+bootstrap units.
 
 ### Commits
 
 1. `feat(benchmarking): the draws of holdout and external splits`.
-2. `feat(benchmarking): strata`.
-3. `feat(benchmarking): the fixed_predictions null`.
 
-### The draws (commit 1, D16)
+### The draws (D16)
 
 Let `scored = split.scored_positions(seeds[0])` (positions in the kept rows) and
 `regroup(g) = np.unique(g, return_inverse=True)[1].astype(np.int64)` (None when `g` is None).
@@ -1235,15 +1406,61 @@ Let `scored = split.scored_positions(seeds[0])` (positions in the kept rows) and
   `y_j[scored]` with the refit predictions of the scored items.
 - `fixed_predictions` plan: `plan_permutations(design.y[scored], regroup(design.groups[scored]), n_permutations,
   rng_for(seeds[0], task.name, 1))`, over the scored items only. For a holdout, the truths are permuted among the test
-  items.
+  items. This brief builds the plan; G5c3 uses it.
 - For fold kinds and `external`, `scored` is `arange(n_kept)` and `regroup(design.groups)` equals `design.groups`
   (the codes are already 0..G-1, each used), so the bootstrap is today's draw, and the two plans are equal to each
   other and to today's plan.
-- Object tasks: no plan. A primary row on an object task with an item measure that has `fn` gets
-  `null_kind = "fixed_predictions"` and `null_note = "null unavailable: no permutation plan for object truths in v0.1"`.
+- Object tasks have no plan (D9).
 - The value of every row uses the scored items: `y[scored]`, and the bootstrap statistic uses `y[scored][idx]`.
 
-### Strata (commit 2)
+The counts of the scored items:
+
+- `n_groups` (the row field, and the input to `interval_note` and to `few_groups` of `decide`) is the number of
+  distinct groups among the scored items: `len(np.unique(design.groups[scored]))`, which is the count of bootstrap
+  units. Without groups it is None, as today.
+- `chance` on the `all` row is `measure.chance(design.y[scored])`.
+- For fold kinds and `external`, `scored` is every kept row, so both equal today's values. The manifest entry of the
+  task keeps `design.n_groups` (the kept items).
+
+### Tests
+
+`tests/benchmarking/test_stats_draws.py`:
+
+| Test | Asserts |
+|---|---|
+| `test_fold_kinds_draws_are_unchanged` | For `grouped_exact`: `regroup(design.groups)` equals `design.groups`; the bootstrap rows and both plans equal today's draws. |
+| `test_grouped_holdout_draws_use_scored_items` | A holdout of 4 of 9 groups: `summarize` does not raise; the bootstrap has 4 group units; the `fixed_predictions` plan has `len(scored)` values. |
+| `test_holdout_refit_null_permutes_kept_rows` | On a holdout with a kNN reader producer: the null values equal a manual loop over the `refit` plan (`holdout_knn_predict` on `y_j` over the kept rows, compared with `y_j[scored]`). |
+| `test_holdout_with_few_test_groups` | A nuisance task with 30 kept groups and a holdout of 5 test groups, kNN primary: the row has `n_groups == 5`, `interval_note` holds `few_groups`, and `decision == "not_decidable"`. |
+| `test_holdout_chance_uses_the_scored_items` | A categorical holdout whose test items hold 2 of the 4 kept classes: `chance == 0.5` on the `all` row. |
+
+### Test command
+
+```
+cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_stats_draws.py tests/benchmarking/test_stats.py tests/benchmarking/test_golden.py -q
+cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+```
+
+### Mutations
+
+| Mutation | Tests that must fail |
+|---|---|
+| The bootstrap uses `design.groups[scored]` without `regroup` | `test_grouped_holdout_draws_use_scored_items` |
+| The `refit` plan runs over the scored items | `test_holdout_refit_null_permutes_kept_rows` |
+| `n_groups` counts the groups of all kept items | `test_holdout_with_few_test_groups` |
+| `chance` uses `design.y` over all kept items | `test_holdout_chance_uses_the_scored_items` |
+
+## 15. G5c2: strata and item measures
+
+### Goal
+
+Rows per stratum, on the task's shared bootstrap, and rows of item measures with the missing-item rules (D7).
+
+### Commits
+
+1. `feat(benchmarking): strata and item measures in summarize`.
+
+### Strata
 
 - With `by_stratum=True` and task strata, one more row per stratum label (sorted), after the `all` row of the same
   (task, model, measure).
@@ -1257,30 +1474,20 @@ Let `scored = split.scored_positions(seeds[0])` (positions in the kept rows) and
 - Chance: `measure.chance(y of the stratum's items)` when the measure has one, else None.
 - `cell_id` of a stratum row: `sha12(base_cell_id + "\x1f" + stratum)`.
 
-Item measures (both strata and `all`):
+### Item measures (both strata and `all`)
 
+- Alignment: per seed, the item values of the score table are put in an array indexed by the order of
+  `split.scored_items(seed)` (by `item_id`, not by the row order of the table), with a bool array of the `ok` entries.
 - The value is `mean over seeds of the aggregate of the item values`. With `missing_value = None`, the items with
-  `status = "ok"` are used and the note says `items_missing=<k>`; with a number, a missing item counts as that number
-  (D7).
+  `status = "ok"` are used, and the note says `items_missing=<k>`, where `k` is the count of items that are not `ok`,
+  summed over seeds. With a number, an item that is not `ok` counts as that number (D7).
+- Resample `b` aggregates `values[idx]` (with the repetitions of `idx`) over the entries of `idx` that are `ok`
+  (`missing_value = None`), or over all of `idx` with the missing entries set to `missing_value`.
 - Zero `ok` items raise `MeasurementUnavailable("no scored items")`: in the value the row is `unavailable`; in a
-  resample the interval fails as `resampled` does; in a permutation the null is unavailable with that note.
+  resample the interval fails as `resampled` does; in a permutation (G5c3) the null is unavailable with that note.
 
-### The `fixed_predictions` null (commit 3)
-
-The null applies to primary rows only. `null_kind` and the null statistic for permutation `j`:
-
-| Producer | `null_kind` | Null statistic for permutation j |
-|---|---|---|
-| A producer with `refit_values` (G5b) | `refit` | as in G5b, with the `refit` plan |
-| A reader producer read from files, not kNN | `fixed_predictions` | as the next row |
-| Any other producer, set measure | `fixed_predictions` | `mean over seeds of fn(y_j[s], p[s])`, with fixed predictions and the `fixed_predictions` plan |
-| Any producer, item measure with `fn` | `fixed_predictions` | the item values recomputed with `fn(y_j[i], p[i])` on every scored item, then aggregated; an item with a missing prediction is then excluded (`missing_value = None`) or counts as `missing_value` |
-| Item measure with `fn = None` | None | none; `null_note = "null unavailable: item values come from an external scorer"` (D8) |
-
-- The unit, `exact`, `n_permutations`, `p_value`, `min_attainable_p`, `null_summary` and `null_note` are computed as
-  `_null_fields` does today, on the plan of the row's `null_kind`.
-- `fit_scope = "external"` with no training cutoff adds the note `external model without a training cutoff: it may
-  have seen the evaluated items` to the primary row (after the other notes, joined with `"; "`).
+The tests of this brief use `GivenPredictions`, so their primary rows would need the `fixed_predictions` null (G5c3).
+They pass `n_permutations=0`.
 
 ### Tests
 
@@ -1288,16 +1495,11 @@ The null applies to primary rows only. `null_kind` and the null statistic for pe
 
 | Test | Asserts |
 |---|---|
-| `test_fold_kinds_draws_are_unchanged` | For `grouped_exact`: `regroup(design.groups)` equals `design.groups`; the bootstrap rows and both plans equal today's draws. |
-| `test_grouped_holdout_draws_use_scored_items` | A holdout of 4 of 9 groups: `summarize` does not raise; the bootstrap has 4 group units; the `fixed_predictions` plan has `len(scored)` values. |
-| `test_holdout_refit_null_permutes_kept_rows` | On a holdout with a kNN reader producer: the null values equal a manual loop over the `refit` plan (`holdout_knn_predict` on `y_j` over the kept rows, compared with `y_j[scored]`). |
-| `test_given_predictions_truth_beats_noise` | A categorical task of 300 items; model `truth` predicts the truth, model `noise` predicts random labels. `truth` is `above_null`, `noise` is `not_above_null`; `null_kind == "fixed_predictions"` on both. The default `comparisons` with no `baseline` does not raise. |
-| `test_success_rate_per_stratum` | A continuous task of 200 items in 3 strata (120, 72, 8 items); `absolute_error` and a success rule `absolute_error < 0.5`; `Primary("success")`; rows for `all` and each stratum; the success rate equals the mean of the item indicators; the 8-item stratum is `unavailable`. |
+| `test_success_rate_per_stratum` | A continuous task of 200 items in 3 strata (120, 72, 8 items); `absolute_error` and a success rule `absolute_error < 0.5`; `Primary("spearman")`; rows for `all` and each stratum; the success rate equals the mean of the item indicators; the 8-item stratum is `unavailable`. |
 | `test_stratum_rows_use_the_task_bootstrap` | A stratum's bootstrap vector equals the statistic on `idx[np.isin(idx, s_rows)]` for each `idx = boot.rows(b)`. |
-| `test_missing_items_under_an_item_measure` | With `missing_value=None`, the value is the mean of the `ok` items and the note says `items_missing=1`; with `0.0` the missing item counts as 0; with every item missing the row is `unavailable` with `no scored items`. |
-| `test_external_item_measure_has_no_null` | A primary on an external higher-is-better measure has `null_kind` None, the D8 note, and `decision == "not_decidable"`. |
-| `test_fixed_predictions_null_uses_the_group_unit` | With groups constant in truth, `null_unit == "groups"`, and the exact flag follows the arrangement count. |
-| `test_external_fit_scope_without_cutoff_is_noted` | A `GivenPredictions` on an external split without a cutoff: the primary row's note has the sentence. With a cutoff, it does not. |
+| `test_stratum_rows_are_reported` | Each stratum row has `decision == "reported"`, `null_kind` None, and `cell_id == sha12(base + "\x1f" + stratum)`. |
+| `test_missing_items_under_an_item_measure` | With 2 seeds and one item missing in each: with `missing_value=None` the value is the mean of the `ok` items and the note says `items_missing=2`; with `0.0` the missing items count as 0; with every item missing the row is `unavailable` with `no scored items`. |
+| `test_item_values_follow_scored_order` | Shuffling the rows of the score table does not change any value or interval. |
 
 ### Test command
 
@@ -1310,15 +1512,78 @@ cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m py
 
 | Mutation | Tests that must fail |
 |---|---|
-| The bootstrap uses `design.groups[scored]` without `regroup` | `test_grouped_holdout_draws_use_scored_items` |
-| The `refit` plan runs over the scored items | `test_holdout_refit_null_permutes_kept_rows` |
 | A stratum's statistic resamples within the stratum | `test_stratum_rows_use_the_task_bootstrap` |
 | A stratum's statistic uses `np.intersect1d(idx, s_rows)` | `test_stratum_rows_use_the_task_bootstrap` |
 | Stratum minimum 5 instead of 10 | `test_success_rate_per_stratum` |
-| `fixed_predictions` permutes the predictions over rows when the unit is groups | `test_fixed_predictions_null_uses_the_group_unit` |
 | A missing item counts as 0 when `missing_value` is None | `test_missing_items_under_an_item_measure` |
+| Item values are aligned by the row order of the table | `test_item_values_follow_scored_order` |
 
-## 13. G5d: comparisons, merging and refusals
+## 16. G5c3: the `fixed_predictions` null
+
+### Goal
+
+A null for producers that cannot refit, the rule for external item values (D8), and the note on an external model
+without a training cutoff.
+
+### Commits
+
+1. `feat(benchmarking): the fixed_predictions null`.
+
+### The null
+
+The null applies to primary rows only. `null_kind` comes from `_null_kind` (G5b2), with two more rules for item
+measures. The null statistic for permutation `j`:
+
+| Producer and measure | `null_kind` | Null statistic for permutation j |
+|---|---|---|
+| `_null_kind` gives `refit` | `refit` | as in G5b2, with the `refit` plan |
+| `_null_kind` gives `fixed_predictions`, set measure | `fixed_predictions` | `mean over seeds of fn(y_j[s], p[s])`, with fixed predictions and the `fixed_predictions` plan (G5c1) |
+| `_null_kind` gives `fixed_predictions`, item measure with `fn` | `fixed_predictions` | the item values recomputed with `fn(y_j[i], p[i])` on every scored item, then aggregated; an item with a missing prediction is then excluded (`missing_value = None`) or counts as `missing_value` |
+| Item measure with `fn = None` (external values, success rules) | None | none; `null_note = "null unavailable: item values come from an external scorer"` (D8) |
+| Object task, item measure with `fn` | `fixed_predictions` | none; `null_note = "null unavailable: no permutation plan for object truths in v0.1"` |
+
+- Remove the `NotImplementedError` of G5b2.
+- The unit, `exact`, `n_permutations`, `p_value`, `min_attainable_p`, `null_summary` and `null_note` are computed as
+  `_null_fields` does today, on the plan of the row's `null_kind`.
+
+### The note on a missing training cutoff
+
+- The cutoff of a row is present when `Predictions.meta["training_cutoff"]` (G3a: from the representation's `meta` for
+  `ReaderProducer` and `LoadedProbe`, from the argument for `GivenPredictions`) is not None, or when
+  `split.training_cutoff` is not None.
+- When `row_fields["fit_scope"] == "external"` and both are None, the primary row gets the note `external model without
+  a training cutoff: it may have seen the evaluated items` (after the other notes, joined with `"; "`).
+
+### Tests
+
+`tests/benchmarking/test_stats_null.py`:
+
+| Test | Asserts |
+|---|---|
+| `test_given_predictions_truth_beats_noise` | A categorical task of 300 items; model `truth` predicts the truth, model `noise` predicts random labels. `truth` is `above_null`, `noise` is `not_above_null`; `null_kind == "fixed_predictions"` on both. The default `comparisons` with no `baseline` does not raise. |
+| `test_external_item_measure_has_no_null` | A primary on an external higher-is-better measure has `null_kind` None, the D8 note, and `decision == "not_decidable"`. |
+| `test_fixed_predictions_null_uses_the_group_unit` | With groups constant in truth, `null_unit == "groups"`, and the exact flag follows the arrangement count. |
+| `test_external_fit_scope_without_cutoff_is_noted` | A `GivenPredictions` on an external split without a cutoff: the primary row's note has the sentence. With `training_cutoff="2024-01"` on the producer, it does not; with the cutoff on `external_split` only, it does not. |
+| `test_holdout_fixed_predictions_permutes_test_items` | A `GivenPredictions` producer on a holdout split: the null values equal a manual loop over the `fixed_predictions` plan of G5c1 (truths permuted among the test items). |
+| `test_object_task_has_no_null` | An object task with an item measure that has `fn`, as the primary: `null_kind == "fixed_predictions"` and the object-truth note. |
+
+### Test command
+
+```
+cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking/test_stats_null.py tests/benchmarking/test_stats_strata.py tests/benchmarking/test_stats.py tests/benchmarking/test_golden.py -q
+cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m pytest tests/benchmarking -q
+```
+
+### Mutations
+
+| Mutation | Tests that must fail |
+|---|---|
+| `fixed_predictions` permutes the predictions over rows when the unit is groups | `test_fixed_predictions_null_uses_the_group_unit` |
+| An external item measure gets a null with its values held fixed | `test_external_item_measure_has_no_null` |
+| The note ignores `split.training_cutoff` | `test_external_fit_scope_without_cutoff_is_noted` |
+| `fixed_predictions` uses the `refit` plan (over the kept rows) | `test_holdout_fixed_predictions_permutes_test_items` |
+
+## 17. G5d: comparisons, merging and refusals
 
 ### Goal
 
@@ -1333,10 +1598,11 @@ Comparisons of any two producers, and the merge of the score tables of several j
 
 In this order, each only when its kind is in `comparisons`:
 
-1. `post_minus_pre`: the current loops (for task, for reader spec, for measure, for post, for pre), on reader producers
+1. `post_minus_pre`: the current loops (for task, for reader, for measure, for post, for pre), on reader producers
    with the same reader. Stratum `"all"` only.
 2. `reader_minus_baseline`: the current loops (for representation, for task, for reader not baseline, for measure),
-   against `<representation>/baseline`. Skipped for a representation when none of its producers has the reader
+   against `<representation>/baseline`. The reader and representation orders are those of G5b2 (first appearance in
+   model order). Skipped for a representation when none of its producers has the reader
    `baseline`.
 3. `model_minus_baseline`: for task, for model not `baseline`, for measure, for stratum: model minus `baseline`.
    Skipped when `baseline` is None and `comparisons` is the default. When the caller passes `comparisons` with
@@ -1350,8 +1616,13 @@ In this order, each only when its kind is in `comparisons`:
 
 ### `merge_scores(tables: Mapping[str, ScoreTable]) -> ScoreTable` (commit 2, D4, D5)
 
-- All tables have the same tasks with the same `protocol_id` and the same `split_id`, else `ValueError` that names the
-  first label that differs and the field (`protocol_id` or `split_id`).
+- The checks run in this order, and the first failure raises `ValueError` that names the first label that differs and
+  the field:
+  1. the task names (the field `tasks`);
+  2. per task, the `split_id` (the field `split_id`);
+  3. per task, the `protocol_id` (the field `protocol_id`).
+  A change of folds also changes `protocol_id` (G4b1), so the `split_id` check must come before the `protocol_id`
+  check. Then a fold change names `split_id`, and a change of truth with the same folds names `protocol_id`.
 - A producer with `meta["stage"] == "post"` is renamed `<label>:<name>` in rows, predictions and row fields
   (`representation` becomes `<label>:<representation>`).
 - A producer with another stage that is in several tables: kept once when its predictions are equal in every table
@@ -1368,7 +1639,7 @@ In this order, each only when its kind is in `comparisons`:
 | `test_model_minus_baseline_rules` | With `baseline="noise"`: one comparison per other model. With the default `comparisons` and no baseline: no `model_minus_baseline` rows and no error. With `comparisons=("model_minus_baseline",)` and no baseline: `ValueError`. |
 | `test_model_minus_model_pairs_one_stage_and_one_reader` | Producers `data/knn` (pre), `l1/knn`, `l2/knn`, `l1/linear` (post): the pairs are (`l1/knn`, `l2/knn`) only. |
 | `test_reader_minus_baseline_skips_without_a_baseline_reader` | Readers `("knn", "linear")`: no `reader_minus_baseline` rows and no error. |
-| `test_merge_refuses_another_protocol` | Two tables with different folds raise and name `split_id`; different truths raise and name `protocol_id`. |
+| `test_merge_refuses_another_protocol` | Two tables with different folds raise and name `split_id`; different truths with the same folds raise and name `protocol_id`; another task name raises and names `tasks`. |
 | `test_merge_renames_post_and_keeps_pre_once` | Two jobs with the same `data/knn` and different `embedding/knn`: the merged table has `data/knn` once and `a:embedding/knn`, `b:embedding/knn`. |
 | `test_merge_refuses_a_different_pre` | Two jobs whose `data/knn` predictions differ raise. |
 | `test_merged_rows_equal_each_jobs_rows` | For each job, the value, interval, p and decision of its rows in the merged summary equal those of its own summary. |
@@ -1389,8 +1660,9 @@ cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m py
 | `model_minus_model` pairs pre with post | `test_model_minus_model_pairs_one_stage_and_one_reader` |
 | `model_minus_baseline` raises when `baseline` is None with the default `comparisons` | `test_model_minus_baseline_rules` |
 | `merge_scores` skips the `split_id` check | `test_merge_refuses_another_protocol` |
+| `merge_scores` checks `protocol_id` before `split_id` | `test_merge_refuses_another_protocol` (the fold case names `protocol_id`) |
 
-## 14. G6a: `run_benchmark` on the layers
+## 18. G6a: `run_benchmark` on the layers
 
 ### Goal
 
@@ -1413,7 +1685,7 @@ clash check, the subsample. Then:
 1. Tasks: `target.as_task(item_ids)`, where `item_ids` are the original row indices as strings (after a subsample, the
    kept indices).
 2. Splits: `make_splits(task, folds=folds, seeds=seeds)`.
-3. Producers: for each representation, for each spec, `ReaderProducer(rep, spec)`. A rep and its spec give the model
+3. Producers: for each representation, for each spec, `ReaderProducer(rep, spec)` (with the resolved `ReaderSpec`). A rep and its spec give the model
    name `<rep>/<reader>`.
 4. Predictions: `producer.produce(task, split)` for each task and producer.
 5. `score(task, split, predictions, measures_for(task.kind))`, concatenated over tasks.
@@ -1421,8 +1693,10 @@ clash check, the subsample. Then:
    by_stratum=False, comparisons=("post_minus_pre", "reader_minus_baseline"))`.
 7. Rows are reordered to today's order: (representation index, target index, reader index, measure index). Comparisons
    keep the loop orders of G5d.
-8. The manifest is `build_manifest(...)` with today's arguments, and `benchmark_id` is unchanged. The manifest keys and
-   the result fields do not change in this commit.
+8. The manifest is `build_manifest(...)` with today's arguments, and `benchmark_id` is unchanged. Its `targets` are the
+   `tasks` entries of the summarize manifest (G5b2) without the keys `split_kind` and `training_cutoff`, in target
+   order. They are `_manifest_target(task, design, plan)` with the refit plan, which for fold kinds is today's plan. The
+   manifest keys and the result fields do not change in this commit.
 
 If any golden field differs, stop and report. Do not change the golden file.
 
@@ -1466,7 +1740,7 @@ cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m py
 | `run_benchmark` always puts `comparisons` in `arguments` | `test_golden_benchmark_id_and_manifest`, `test_comparisons_argument` |
 | The manifest gains `suite_digest` | `test_golden_benchmark_id_and_manifest` |
 
-## 15. G6b: suites
+## 19. G6b: suites
 
 ### Goal
 
@@ -1502,7 +1776,7 @@ class Suite:
   raise.
 - `__post_init__`: unique task names, unique producer names, every measure known. A lower-is-better primary measure
   raises the D15 `ValueError`.
-- `digest()`: `sha12` of the sorted JSON of `name`, the per-task protocol fields of G4b, each producer's name and
+- `digest()`: `sha12` of the sorted JSON of `name`, the per-task protocol fields of G4b1, each producer's name and
   `fingerprint()`, the measure names, `primary`, `splits` and `options`.
 - `protocol_digest()`: the `protocol_id` of the table that `run_suite` would build (tasks, split plans, measures).
 - `run_suite(suite, *, external=None) -> BenchmarkResult`: make the splits, call each producer on each task, `score`,
@@ -1518,7 +1792,7 @@ class Suite:
 | `test_digest_changes_with_each_part[task, producer, measure, primary, split, option]` | Changing one part (a truth value, an array value, a measure, the primary, `folds`, `n_boot`) changes `digest()`. |
 | `test_digest_is_stable` | Two suites built the same way, in a new process too (a subprocess with `PYTHONHASHSEED=1` and `=2`), have the same digest. |
 | `test_protocol_digest_ignores_producers` | Adding a producer changes `digest()` and not `protocol_digest()`. |
-| `test_run_suite_given_predictions` | The truth-versus-noise suite of G5c through `run_suite` gives the same rows as `summarize` on the hand-built table, and the manifest has the digest. |
+| `test_run_suite_given_predictions` | The truth-versus-noise suite of G5c3 through `run_suite` gives the same rows as `summarize` on the hand-built table, and the manifest has the digest. |
 | `test_run_suite_holdout_spy` | A spy producer records the items it trains on; with a holdout split, no test item is recorded. |
 | `test_run_suite_external_scores` | An object task with external scores (one item missing) and a success rule as the primary; rows per stratum; the missing item is counted by `missing_value`. |
 | `test_suite_refuses_unknown_options` | An unknown option key raises. |
@@ -1539,7 +1813,7 @@ cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m py
 | `Suite.digest` hashes `id(producer)` | `test_digest_is_stable` |
 | `protocol_digest` includes producer names | `test_protocol_digest_ignores_producers` |
 
-## 16. G6c: the new `evaluate()` inputs
+## 20. G6c: the new `evaluate()` inputs
 
 ### Goal
 
@@ -1561,7 +1835,8 @@ cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m py
   used. `False` means no `pre`.
 - `fit_scope`: the fit scope of every `post` representation. Default: `"unknown"` (today's value). `"external"` is
   allowed (added to `FIT_SCOPES` in this commit). `training_cutoff` goes in each post representation's `meta` as
-  `training_cutoff`; with `fit_scope="external"` and no cutoff, `summarize` adds the note of G5c.
+  `training_cutoff`. `ReaderProducer` copies it to `Predictions.meta["training_cutoff"]` (G3a), and the row gets it as
+  a meta column. With `fit_scope="external"` and no cutoff, `summarize` adds the note of G5c3.
 - `embeddings` as a `Mapping[str, array]`: allowed only with targets and `metrics=None`, else `ValueError("a mapping
   of layers needs targets and metrics=None")`. Each entry becomes `Representation(name, array, stage="post")`, in
   order. Post-fit sampling is refused with a mapping (`ValueError`). With two or more layers, `comparisons` adds
@@ -1601,7 +1876,7 @@ cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m py
 | `evaluate` uses `data` beside a named `pre` | `test_named_pre_replaces_the_data` |
 | `evaluate` leaves out `model_minus_model` for a mapping | `test_mapping_of_layers` |
 
-## 17. G7a: target specs, `run_experiment` and `api.run`
+## 21. G7a: target specs, `run_experiment` and `api.run`
 
 ### Goal
 
@@ -1676,7 +1951,7 @@ cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m py
 | `api.run` forwards `targets` in `**kwargs` | `test_api_run_does_not_forward_targets_to_the_algorithm` |
 | `run_experiment` calls `evaluate` only when `metrics` is set | `test_run_experiment_with_targets_and_no_metrics` |
 
-## 18. G7b: the config group, `main.py` and merged jobs
+## 22. G7b: the config group, `main.py` and merged jobs
 
 ### Goal
 
@@ -1717,7 +1992,7 @@ algorithm="noop", ...)` call. If it takes more than 5 s, use `mds` and say so in
 
 | Test | Asserts |
 |---|---|
-| `test_main_with_benchmark_default_matches_api_run` | Compose `config` with `algorithms/latent=pca`, `data=gaussian_blobs`, `data.n_samples=300`, `benchmark=default`, `benchmark.options.n_boot=0`, `benchmark.options.n_permutations=9`, `logger=none`, `seed=0`; call `main(cfg)`; the benchmark rows equal those of `api.run` with the same arguments. Mirror the overrides of `tests/test_input_metric.py` for callbacks and trainer. |
+| `test_main_with_benchmark_default_matches_api_run` | Compose `config` with `algorithms/latent=pca`, `data=gaussian_blobs`, `data.n_samples=300`, `benchmark=default`, `+benchmark.options.n_boot=0` (a new key under a struct node needs the `+`; `default.yaml` has only `folds` and `n_permutations`), `benchmark.options.n_permutations=9`, `logger=none`, `seed=0`. With these overrides `cfg.callbacks` and `cfg.trainer` compose to `{}`, so no other override is needed. Call `main(cfg)`. The benchmark rows equal those of `api.run(data="gaussian_blobs", data_kwargs={"n_samples": 300}, algorithm="pca", targets=<the default targets>, benchmark={"folds": 5, "n_boot": 0, "n_permutations": 9}, seed=0)`. `seed=0` is needed: `gaussian_blobs.yaml` has `random_state: ${seed}`, and `api.run` uses `seed=42` by default, which gives other data. |
 | `test_instantiate_benchmark_refuses_unknown_keys` | A node with `target:` (a typo) raises and names the key. |
 
 `tests/benchmarking/test_multirun.py` (commit 2):
@@ -1743,7 +2018,7 @@ cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m py
 | Remove `benchmark` from `Config` | `test_benchmark_default_composes` |
 | `merge_scores` skips the `protocol_id` check | `test_jobs_with_different_targets_are_refused` |
 
-## 19. G8: docs
+## 23. G8: docs
 
 ### Goal
 
@@ -1823,7 +2098,7 @@ cd /Users/cmvcordova/code/lrw/manylatents-evals-layers && .venv/bin/python -m py
 
 Then run the guide's quick start in a Python session and check that the printed table equals the guide's text.
 
-## 20. Not in this plan
+## 24. Not in this plan
 
 - The engine producer (`api.run` in split mode) and the tool producer. The protocol is ready for them.
 - A structure scorer. `ExternalScores` reads its per-item table.
@@ -1831,7 +2106,9 @@ Then run the guide's quick start in a Python session and check that the printed 
 - A lazy `manylatents/metrics/__init__.py` (D1).
 - A permutation null on object truths, and a decision on a lower-is-better primary (D15, D16).
 
-## 21. Review findings not taken
+## 25. Review findings not taken
+
+### Round 1
 
 Review round 1 had 22 findings. Each important one is applied. These parts were not taken, or were taken in another
 form:
@@ -1843,4 +2120,18 @@ form:
 | Golden manifest and `suite_digest` | Define `suite_digest` for `run_benchmark` from a synthetic `Suite`. | The finding gives "drop the key" as the other option. `run_benchmark` builds no `Suite`, and a digest of a suite that nobody built is a second identifier beside `benchmark_id`. The manifest of `run_benchmark` gains `protocol_id` only (D4). |
 | Lower-is-better measures | A sign-adjusted null and decision. | The finding gives the refusal as the other option. The refusal changes no stored field and nothing on the branch needs a lower-is-better primary (D15). |
 | Holdout fit | Map the assignment to a two-fold vector and call `out_of_fold`. | `out_of_fold` would also fit on the test rows (fold 1), and `knn_size` would take the smaller of the two train sizes as k. The plan adds `fit_predict_holdout` in `readers.py` in its own commit (G3a). |
-| Brief size | "Each brief can be built in under ten minutes." | The briefs are split as the finding asks (G3a, G3b, G4a to G4c, G5a to G5d, G6a to G6c), and G7 is split into G7a and G7b. The plan does not claim a build time per brief; G5c is still the largest (3 commits, 10 tests). |
+| Brief size | A build time per brief. | Superseded in round 2: section 0 now states the target of ten minutes per brief, and G4b, G5b and G5c are split further. |
+
+### Round 2
+
+Review round 2 had 21 findings (9 important, 12 nits). Every important finding and every nit is applied. Three
+findings repeat another one, and three are taken in another form:
+
+| Finding | How it is taken | Reason |
+|---|---|---|
+| The order of the `merge_scores` checks (an important finding and a nit) | One change in G5d: task names, then `split_id`, then `protocol_id`; the same order in the `summarize` checks of G5b2. | The two findings ask for the same order. |
+| Where the training cutoff is read (an important finding and a nit) | One rule in G3a (the meta table) and G5c3. `LoadedProbe` reads the cutoff from its representation's `meta`, as `ReaderProducer` does, not from "its own argument". | `LoadedProbe` has no `training_cutoff` argument, and it predicts from a representation, as `ReaderProducer` does. Adding an argument would change its signature for no reader. |
+| How `run_benchmark` gets the permutation plan for `build_manifest` (two nits) | `summarize` returns the `_manifest_target` entries in its manifest `tasks`, and `run_benchmark` reuses them without the two added keys (G5b2, G6a step 8). The other option, to rebuild the plan in `run_benchmark`, is not taken. | One plan is made in one place, so the manifest cannot hold a plan that differs from the one that the rows used. |
+| Split G5b at the commit boundary | G5b1 builds `Primary` and an internal `_value_rows`; G5b2 builds the public `summarize`. The legacy comparisons are in G5b2. | The finding does not place the comparisons. They need the full rows and the model orders, which `summarize` has. Without a public `summarize` in G5b1, no half-built public function is on the branch between the two briefs. |
+| Split G5c at the commit boundaries | G5c1, G5c2, G5c3 as asked. The tests of G5c2 use `n_permutations=0`, and G5b2 raises `NotImplementedError` for a `fixed_predictions` null until G5c3. | Strata and item measures on `GivenPredictions` would otherwise need the null of the next brief. |
+| The brief-size target | Section 0 states the target of ten minutes per brief. | G3a (3 commits, 20 tests) is now the largest brief. The finding names G4b, G5b and G5c only, so G3a is not split; its commits are independent, and a builder that passes the target stops at a commit boundary and reports. |
