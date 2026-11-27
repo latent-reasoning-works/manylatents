@@ -16,6 +16,34 @@ A line with none of these is still open.
 * evals timing: 5000 rows, 50-d pre, 3-d post, 99 permutations, 1000 bootstraps -> 1.5 s, ~200 MB.
 ruff: 0 findings under 0.14, 21 under the 0.16+ defaults, 1469 in the rest of the repo. which rule set?
   6 of the 21 would turn a public ValueError into TypeError.
+* manylatents.evals is now manylatents.benchmarking: tasks, splits, producers, score table, statistics.
+* run_benchmark is a composition of the layers; its rows equal the golden rows field by field.
+* given predictions, item measures, strata and the fixed_predictions null; model_minus_model.
+* saved linear probes as npz + json, no pickle; LoadedProbe checks the dimension.
+* the benchmark config group; api.run(targets=, benchmark=).
+two jobs' score tables merge: not yet. run_benchmark returns scores=None, so a job writes no benchmark/scores/.
+* tests/benchmarking: 390 passed.
+6 red tests of earlier groups: test_multirun (3), test_run scores and protocol_id (2), test_null_kind_follows_meta.
+decisions D1 to D19 of the benchmarking plan, section 1, not yet confirmed by César:
+measures stay in benchmarking/measures.py, metrics.prediction re-exports them (no torch, D1).
+run_benchmark keeps reader_minus_baseline; model_minus_baseline is a new kind (D2).
+row fields producer, stratum, null_kind; meta may no longer use those keys (D3).
+two digests: Suite.digest() for the suite, protocol_id for merging jobs (D4).
+merge_scores prefixes post producers with the job label; equal pre producers kept once (D5).
+ScoreTable.write saves kNN neighbours so a read table keeps the refit null (D6).
+missing predictions: a set measure is unavailable; an item measure declares missing_value (D7).
+external item values get no null: null_kind None, primary not_decidable (D8).
+object tasks take only holdout or external splits (D9).
+folds.py renamed splits.py; readers, resample, null stay internal modules (D10).
+config group configs/benchmark/; api.run(targets=, benchmark=) (D11).
+run_experiment stores the result at results["benchmark"] (D12).
+run_benchmark comparisons=; model_minus_model needs the same stage and reader (D13).
+kNN probe saved as a json reference; no loader in v0.1 (D14).
+a lower-is-better measure is never a primary (D15).
+holdout draws over the scored items; the refit plan over the kept rows (D16).
+config node: targets and options; no nuisance target in default.yaml (D17).
+comparisons enter the manifest arguments only when not the default (D18).
+measure fn takes (truth, prediction), against design 4.3 (D19).
 
 2026-11-26
 * manylatents.evals v0.1 on feat/evals-v0.1: inputs, folds, readers, measures, bootstrap, null, rows, writer.
