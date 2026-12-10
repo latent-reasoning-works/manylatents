@@ -146,3 +146,25 @@ def test_object_task_has_no_null():
     assert row["value"] == 29 / 30
     assert row["null_kind"] == "fixed_predictions"
     assert row["null_note"] == OBJECT_NOTE
+
+
+def test_item_primary_with_a_reader_has_a_refit_null():
+    """An item measure as primary with a fitted reader: the refit null scores one item at a time."""
+    from manylatents.benchmarking.inputs import Representation, Target
+    from manylatents.benchmarking.producers import ReaderProducer
+    from manylatents.benchmarking.suite import Suite, run_suite
+
+    rng = np.random.default_rng(0)
+    codes = np.arange(120) // 40
+    data = rng.normal(size=(120, 5)) + 4.0 * codes[:, None]
+    task = Target("label", [("a", "b", "c")[c] for c in codes], kind="categorical").as_task()
+    suite = Suite(name="item_primary", tasks=(task,),
+                  producers=(ReaderProducer(Representation("data", data, stage="pre"), "knn"),),
+                  measures=("correct",), primary=Primary("correct"),
+                  options={"n_boot": 200, "n_permutations": 99})
+    row = _primary_rows(run_suite(suite))["data/knn"]
+    assert row["null_kind"] != "fixed_predictions"
+    assert row["n_permutations"] == 99
+    assert row["value"] > 0.9
+    assert 0.2 < row["null_mean"] < 0.5
+    assert row["decision"] == "above_null"

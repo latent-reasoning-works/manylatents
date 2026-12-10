@@ -741,15 +741,34 @@ def _fixed_prediction_statistic(measure, pred, y, kind):
     Raises:
         MeasurementUnavailable: A set statistic is unavailable or a seed has no valid items.
     """
+    return _permuted_statistic(measure, [(sp.values, sp.missing) for sp in pred.per_seed], y, kind)
+
+
+def _permuted_statistic(measure, per_seed, y, kind):
+    """Score each seed's predictions against permuted truths and average over seeds.
+
+    Args:
+        measure: Set or item measure with a scoring function.
+        per_seed: One pair of predictions and missing flags (or None) per seed, in scored-item order.
+        y: Permuted truths in scored-item order.
+        kind: Categorical or continuous task kind.
+
+    Returns:
+        Mean statistic over seeds. An item measure scores one item at a time.
+
+    Raises:
+        MeasurementUnavailable: A set statistic is unavailable or a seed has no valid items.
+    """
     if measure.level == "set":
-        return float(np.mean([measure.fn(y, sp.values) for sp in pred.per_seed]))
+        return float(np.mean([measure.fn(y, predictions) for predictions, _ in per_seed]))
     arrays = []
     convert = int if kind == "categorical" else float
-    for sp in pred.per_seed:
+    for predictions, missing in per_seed:
         values = np.full(len(y), np.nan, dtype=np.float64)
         ok = np.zeros(len(y), dtype=bool)
-        for i in np.flatnonzero(~sp.missing):
-            truth, prediction = convert(y[i]), convert(sp.values[i])
+        present = np.arange(len(y)) if missing is None else np.flatnonzero(~missing)
+        for i in present:
+            truth, prediction = convert(y[i]), convert(predictions[i])
             try:
                 value = measure.fn(truth, prediction)
             except MeasurementUnavailable:
@@ -810,7 +829,8 @@ def _summary_null_fields(table, pred, row, split, plan, plan_error, n_permutatio
                     predict(sp.fold_result.neighbors, y, design.kind, design.n_classes)
                     for sp in pred.per_seed
                 ])
-                null[j] = np.mean([measure.fn(y[scored], value) for value in values])
+                null[j] = _permuted_statistic(
+                    measure, [(value, None) for value in values], y[scored], design.kind)
         except MeasurementUnavailable as exc:
             fields["null_note"] = f"null unavailable: {exc}"
         else:
