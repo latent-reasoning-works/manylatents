@@ -493,7 +493,9 @@ Task names and item ids must be non-empty. Repeated items must have identical tr
 An empty model adds truth without a prediction. An empty prediction is missing. A `(task, item_id, model)` prediction
 must be unique. Group and stratum columns may be entirely empty per task; if any item has a label, every item must.
 Rows load in sorted task, item and model order. Object truth and prediction can be paths; no structure file is opened.
-The source creates external splits and `GivenPredictions` producers.
+The source creates external splits and one `GivenPredictions` producer per model. A model that is in several
+tasks is one producer, and its predictions stay with their task. For a task without that model, every
+prediction is missing.
 
 The optional external scores CSV has these six required columns:
 

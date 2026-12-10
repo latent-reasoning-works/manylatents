@@ -159,3 +159,29 @@ def test_table_source_needs_kinds(tmp_path):
     _write_table(tmp_path / "table.csv")
     with pytest.raises(ValueError):
         TableSource({}).load(tmp_path / "table.csv")
+
+
+def test_table_source_gives_one_producer_per_model_across_tasks(tmp_path):
+    """One model in two tasks with shared item ids: one producer, and each task gets its own values."""
+    from manylatents.benchmarking.stats import Primary
+    from manylatents.benchmarking.suite import Suite, run_suite
+
+    rows = []
+    for i in range(30):
+        truth = "A" if i % 2 else "B"
+        rows.append(("right", f"i{i:02d}", truth, "m1", truth, "", ""))
+        rows.append(("wrong", f"i{i:02d}", truth, "m1", "B" if truth == "A" else "A", "", ""))
+        rows.append(("right", f"i{i:02d}", truth, "m2", "A", "", ""))
+    pd.DataFrame(rows, columns=["task", "item_id", "truth", "model", "prediction", "group",
+                                "stratum"]).to_csv(tmp_path / "table.csv", index=False)
+    loaded = TableSource({"right": "categorical", "wrong": "categorical"}).load(
+        tmp_path / "table.csv")
+    assert [p.name for p in loaded.producers] == ["m1", "m2"]
+    suite = Suite(name="two_tasks", tasks=loaded.tasks, producers=loaded.producers,
+                  measures=("balanced_accuracy",), primary=Primary("balanced_accuracy"),
+                  splits={"kind": "external"}, options={"n_boot": 0, "n_permutations": 0})
+    rows = {(r["target"], r["producer"]): r for r in run_suite(suite).rows}
+    assert rows[("right", "m1")]["value"] == 1.0
+    assert rows[("wrong", "m1")]["value"] == 0.0
+    assert rows[("right", "m2")]["value"] == 0.5
+    assert rows[("wrong", "m2")]["status"] == "unavailable"

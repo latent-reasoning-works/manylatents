@@ -98,7 +98,7 @@ class TableSource:
 
         tasks = []
         splits = {}
-        producers = []
+        by_model = {}
         for name in names:
             rows = frame.loc[frame["task"] == name]
             kind = self.kinds[name]
@@ -136,13 +136,18 @@ class TableSource:
                     raise ValueError(
                         f"task {name!r}, item {item!r}, model {model!r}: duplicate prediction"
                     )
-                values = {
-                    item: None if prediction == "" else prediction
+                by_model.setdefault(model, []).extend(
+                    (name, item, None if prediction == "" else prediction)
                     for item, prediction in predictions[["item_id", "prediction"]].itertuples(
                         index=False, name=None
                     )
-                }
-                producers.append(GivenPredictions(model, values))
+                )
+        # One producer per model: its predictions keep their task, so a model in several tasks
+        # is one producer and shared item ids never mix tasks.
+        producers = [
+            GivenPredictions(model, pd.DataFrame(records, columns=["task", "item_id", "prediction"]))
+            for model, records in sorted(by_model.items())
+        ]
 
         external = None
         if self.scores_path is not None:
