@@ -171,3 +171,11 @@ def test_sampling_with_algorithm_composes(sampling):
     ])
     assert cfg.sampling is not None
     assert cfg.algorithms.latent is not None
+
+
+# Red test of G7b (the benchmarking plan, section 22): the benchmark config group. It does not
+# use _collect, which skips the stem "default", the only file of the group.
+def test_benchmark_default_composes():
+    cfg = _compose(["benchmark=default"])
+    assert cfg.benchmark.targets[0]["from"] == "labels"
+    assert set(cfg.benchmark.options) == {"folds", "n_permutations"}

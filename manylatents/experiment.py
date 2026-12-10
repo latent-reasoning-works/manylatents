@@ -193,6 +193,8 @@ def run_experiment(
     cache_dir: str | None = None,
     wandb_run=None,
     return_input_data: bool = False,
+    targets=None,
+    benchmark=None,
 ) -> dict[str, Any]:
     """Hydra-free experiment engine.
 
@@ -224,10 +226,12 @@ def run_experiment(
         cache_dir: Optional directory for disk-persisted kNN caches.
         wandb_run: An already-initialized wandb run object. If provided,
             scalar metrics are logged and the run is finished on exit.
+        targets: Targets or target specs passed to ``evaluate()`` for benchmarking.
+        benchmark: Mapping of benchmark options passed to ``evaluate()``.
 
     Returns:
         LatentOutputs dict with keys ``"embeddings"``, ``"label"``,
-        ``"metadata"``, ``"scores"``, and optionally ``"callback_outputs"``.
+        ``"metadata"``, ``"scores"``, and optionally ``"callback_outputs"`` and ``"benchmark"``.
     """
     from manylatents.evaluate import evaluate as _evaluate
 
@@ -478,7 +482,7 @@ def run_experiment(
                 logger.info(f"Extra output attached: {key}{shape_info}")
 
             # ---- 4h. Evaluate embedding metrics ----
-            if metrics is not None:
+            if metrics is not None or targets is not None:
                 logger.info(f"Evaluating embeddings from {type(algorithm).__name__}...")
                 # Build post-fit sampling dict (exclude pre-fit "dataset" key)
                 post_fit_sampling = None
@@ -503,8 +507,13 @@ def run_experiment(
                     metrics=metrics,
                     sampling=post_fit_sampling,
                     cache_dir=cache_dir,
+                    targets=targets,
+                    benchmark=benchmark,
                 )
                 eval_time = time.perf_counter() - t_eval_start
+                benchmark_result = embedding_scores.pop("benchmark", None)
+                if benchmark_result is not None:
+                    results["benchmark"] = benchmark_result
                 results.setdefault("scores", {}).update(embedding_scores)
                 total_time = time.perf_counter() - t_total_start
 

@@ -73,9 +73,23 @@ Hydra instantiation configs (algorithm, data, metric, callback YAMLs) belong her
 
 When tagging a release:
 1. **Bump `version` in `pyproject.toml` first** — PyPI rejects uploads if the version already exists.
-2. Run `uv run pytest tests/ -x -q` to verify.
-3. Commit the version bump, push to main, then create the tag/release.
-4. Watch the Publish to PyPI workflow with `gh run watch`.
+2. In `CHANGELOG.md`, turn `[Unreleased]` into `[<version>] - <date>` and start a new empty `[Unreleased]`.
+3. **Write the release note** (see "Release notes" below): rename `docs/notes/unreleased.md` to
+   `docs/notes/<version>.md`, and update the table in `docs/notes/index.md` and the Notes entry in `mkdocs.yml`.
+   The maintainer reads and edits the note before the tag; a note nobody edited is not ready.
+4. Run `uv run pytest tests/ -x -q` to verify.
+5. Commit the version bump, push to main, then create the tag/release. The release body is three lines of
+   summary, a link to the note on the docs site, and GitHub's generated notes ("Generate release notes",
+   grouped by `.github/release.yml`).
+6. Watch the Publish to PyPI workflow with `gh run watch`.
+
+### .plan and release notes
+
+Use the `lrw-comms:release-notes` skill (the LRW plugin). In short:
+- `docs/notes/plan.md` is the daily `.plan`: after a build, a merged PR or upkeep, add terse lines under today's
+  date (`*` done, `+` done later, `-` dropped, no mark for open).
+- At a release, the note `docs/notes/<version>.md` is drafted from the `.plan` entries since the last tag, first
+  person, signed `— césar miguel`. This repo is public, so neither names a private downstream consumer.
 
 ## Pre-push checklist
 

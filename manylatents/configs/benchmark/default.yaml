@@ -1,0 +1,5 @@
+# Benchmark options for evaluate(targets=, benchmark=): target specs and run_benchmark options.
+# Usage: benchmark=default
+targets:
+  - {from: labels, kind: categorical, role: signal}
+options: {folds: 5, n_permutations: 99}

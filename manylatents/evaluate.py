@@ -12,6 +12,8 @@ from __future__ import annotations
 import copy as _copy
 import inspect
 import logging
+from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +37,183 @@ def _flatten_metric_result(metric_name: str, raw_result: Any) -> dict[str, Any]:
     if isinstance(raw_result, dict):
         return {f"{metric_name}.{k}": v for k, v in raw_result.items()}
     return {metric_name: raw_result}
+
+
+def _benchmark_options(benchmark):
+    """Validate benchmark keys without filling in omitted defaults."""
+    run_keys = ("readers", "folds", "seeds", "n_boot", "n_permutations",
+                "alpha", "margin", "max_rows")
+    evaluate_keys = ("pre", "fit_scope", "training_cutoff")
+    allowed = run_keys + evaluate_keys
+    if benchmark is None:
+        return {}, {}
+    if not isinstance(benchmark, Mapping):
+        raise TypeError("benchmark must be a Mapping or None")
+    unknown = [key for key in benchmark if key not in allowed]
+    if unknown:
+        raise ValueError(
+            f"Unknown benchmark keys: {unknown!r}; allowed keys: {', '.join(allowed)}"
+        )
+    return (
+        {key: value for key, value in benchmark.items() if key in run_keys},
+        {key: value for key, value in benchmark.items() if key in evaluate_keys},
+    )
+
+
+def _read_from(dataset, source: str) -> np.ndarray:
+    """Read a target or group source from a dataset as a NumPy array.
+
+    Args:
+        dataset: Dataset supplying labels, attributes, or metadata.
+        source: ``labels``, ``attr:<name>``, or ``metadata.<column>``.
+
+    Returns:
+        Array containing the source values.
+
+    Raises:
+        ValueError: If the source is invalid or unavailable.
+    """
+    import pandas as pd
+    import torch
+
+    if source == "labels":
+        get_labels = getattr(dataset, "get_labels", None)
+        value = get_labels() if callable(get_labels) else None
+        if value is None:
+            raise ValueError(f"Source {source!r} requires dataset.get_labels() to return labels")
+    elif isinstance(source, str) and source.startswith("attr:") and source[5:]:
+        try:
+            value = getattr(dataset, source[5:])
+        except AttributeError as exc:
+            raise ValueError(f"Source {source!r} requires a dataset attribute") from exc
+    elif isinstance(source, str) and source.startswith("metadata.") and source[9:]:
+        metadata = getattr(dataset, "metadata", None)
+        if not isinstance(metadata, pd.DataFrame):
+            raise ValueError(f"Source {source!r} requires a metadata DataFrame")
+        try:
+            value = metadata[source[9:]]
+        except KeyError as exc:
+            raise ValueError(f"Source {source!r} requires a metadata column") from exc
+    else:
+        raise ValueError(f"Unknown target source: {source!r}")
+
+    if torch.is_tensor(value):
+        return value.detach().cpu().numpy()
+    if isinstance(value, (pd.Series, pd.Index, pd.DataFrame)):
+        return value.to_numpy()
+    return np.asarray(value)
+
+
+def _resolve_targets(targets, dataset):
+    """Resolve targets against the original dataset before post-fit sampling."""
+    from manylatents.benchmarking import Target
+
+    message = (
+        'targets must be a Target, a list/tuple of Targets or target specs (mappings), '
+        'or "labels"'
+    )
+    if isinstance(targets, str):
+        if targets != "labels":
+            raise ValueError(message)
+        return [Target("labels", _read_from(dataset, "labels"), kind="categorical")]
+    if isinstance(targets, Target):
+        return [targets]
+    if not isinstance(targets, (list, tuple)):
+        raise TypeError(message)
+    allowed = ("from", "name", "kind", "role", "source", "groups")
+    resolved = []
+    for spec in targets:
+        if isinstance(spec, Target):
+            resolved.append(spec)
+            continue
+        if not isinstance(spec, Mapping):
+            raise TypeError(message)
+        unknown = [key for key in spec if key not in allowed]
+        if unknown:
+            raise ValueError(
+                f"Unknown target spec keys: {unknown!r}; allowed keys: {', '.join(allowed)}"
+            )
+        if "from" not in spec:
+            raise ValueError("Target spec requires 'from'")
+        source = spec["from"]
+        if "kind" not in spec:
+            raise ValueError(f"Target spec {source!r} requires 'kind'")
+        values = _read_from(dataset, source)
+        name = source[5:] if source.startswith("attr:") else source.removeprefix("metadata.")
+        options = {key: spec[key] for key in ("kind", "role", "source") if key in spec}
+        if "groups" in spec:
+            options["groups"] = _read_from(dataset, spec["groups"])
+        resolved.append(Target(spec.get("name", name), values, **options))
+    return resolved
+
+
+def _run_targets(embeddings, dataset, targets, options, evaluate_options, n_original, indices):
+    """Align target rows and validate representations before running the benchmark."""
+    import torch
+    from scipy.sparse import issparse
+    from manylatents.benchmarking import Representation, run_benchmark
+
+    layers = embeddings if isinstance(embeddings, Mapping) else {"embedding": embeddings}
+    fit_scope = evaluate_options.get("fit_scope", "unknown")
+    cutoff = evaluate_options.get("training_cutoff")
+    meta = {"training_cutoff": cutoff} if cutoff is not None else {}
+    representations = [
+        Representation(name, array, stage="post", fit_scope=fit_scope, meta=meta)
+        for name, array in layers.items()
+    ]
+    n_rows = representations[0].n_rows
+    aligned = []
+    for target in targets:
+        if indices is not None and target.n_rows == n_original:
+            target = replace(
+                target, values=target.values[indices],
+                groups=target.groups[indices] if target.groups is not None else None,
+            )
+        if target.n_rows != n_rows:
+            raise ValueError(f"Target {target.name!r} row count differs from embeddings")
+        aligned.append(target)
+
+    pre_option = evaluate_options.get("pre")
+    if pre_option is None:
+        data = getattr(dataset, "data", None)
+        if torch.is_tensor(data):
+            data = data.detach().cpu().numpy()
+        numeric_matrix = (
+            isinstance(data, np.ndarray) and data.ndim == 2 and data.dtype.kind in "biuf"
+        )
+        pre_arrays = {"data": data} if numeric_matrix or issparse(data) else {}
+        if pre_arrays and "data" in layers:
+            raise ValueError(
+                "the layer name 'data' is reserved for the dataset's pre representation; "
+                "rename the layer, or pass benchmark pre=False or a pre Mapping"
+            )
+    elif pre_option is False:
+        pre_arrays = {}
+    elif isinstance(pre_option, Mapping):
+        pre_arrays = pre_option
+    else:
+        raise TypeError("benchmark pre must be None, False, or a Mapping of name to array")
+
+    for name, array in pre_arrays.items():
+        if torch.is_tensor(array):
+            array = array.detach().cpu().numpy()
+        if isinstance(pre_option, Mapping) and indices is not None:
+            if not issparse(array):
+                array = np.asarray(array)
+            if array.ndim > 0 and array.shape[0] == n_original:
+                array = array[indices]
+        pre = Representation(name, array, stage="pre")
+        if pre.n_rows != n_rows:
+            if pre_option is None:
+                raise ValueError("Dataset data row count differs from embeddings")
+            raise ValueError(f"Pre {name!r} row count differs from embeddings")
+        representations.append(pre)
+    if len(layers) >= 2:
+        options = {
+            **options,
+            "comparisons": ("post_minus_pre", "reader_minus_baseline", "model_minus_model"),
+        }
+    return run_benchmark(representations, aligned, **options)
 
 
 # ---------------------------------------------------------------------------
@@ -339,7 +518,7 @@ def _evaluate_hydra(
 
 
 def evaluate(
-    embeddings: np.ndarray,
+    embeddings: np.ndarray | Mapping[str, Any],
     *,
     dataset=None,
     module=None,
@@ -347,6 +526,8 @@ def evaluate(
     sampling: dict | None = None,
     cache_dir: str | None = None,
     cache: dict | None = None,
+    targets=None,
+    benchmark: dict | None = None,
     **kwargs,
 ) -> dict[str, Any]:
     """Unified metric evaluation entry point.
@@ -356,7 +537,9 @@ def evaluate(
     ``flatten_and_unroll_metrics``).
 
     Args:
-        embeddings: (n_samples, n_features) array or tensor.
+        embeddings: (n_samples, n_features) array or tensor, or a Mapping of
+            layer names to arrays or tensors. Layers require targets and
+            metrics=None, and do not support post-fit sampling.
         dataset: Dataset object with ``.data`` attribute.
         module: Optional fitted LatentModule.
         metrics: Either a list[str] of registry metric names or a
@@ -365,18 +548,58 @@ def evaluate(
             sampler objects for post-fit sampling.
         cache_dir: Optional directory for disk-persisted kNN caches.
         cache: Optional shared cache dict. Created internally if None.
+        targets: A ``manylatents.benchmarking.Target``, a list/tuple of them, or
+            ``"labels"`` from dataset.get_labels(). Adds a benchmark of the
+            embedding and available dataset data; never forwarded to metrics.
+            A list/tuple of target specs can read labels, attributes, or metadata columns.
+        benchmark: Optional Mapping with keys readers, folds, seeds, n_boot,
+            n_permutations, alpha, margin, max_rows, pre, fit_scope, training_cutoff.
+            The first eight keys are run_benchmark options. pre=None uses numeric
+            dataset data; pre=False omits pre representations; a Mapping supplies
+            named pre arrays instead of dataset data. fit_scope sets every post
+            representation's fit scope, defaulting to "unknown". A non-None
+            training_cutoff is stored in every post representation's metadata.
+            Requires targets. Omitted keys use defaults; never forwarded to metrics.
         **kwargs: Additional params forwarded to metrics (registry path only).
 
     Returns:
-        Flat dict of metric results.
+        Flat dict of metric results, plus ``"benchmark"`` holding a
+        BenchmarkResult when targets are given. Sampling also aligns targets.
     """
     import torch
 
-    if metrics is None:
+    if isinstance(embeddings, Mapping):
+        if targets is None or metrics is not None:
+            raise ValueError("a mapping of layers needs targets and metrics=None")
+        if sampling is not None:
+            raise ValueError("post-fit sampling is not supported with a mapping of layers")
+        if not embeddings:
+            raise ValueError("a mapping of layers must not be empty")
+        embeddings = {
+            name: array.detach().cpu().numpy() if torch.is_tensor(array) else array
+            for name, array in embeddings.items()
+        }
+        for name, array in embeddings.items():
+            if not hasattr(array, "shape"):
+                raise TypeError(
+                    f"layer {name!r} must be an array or a tensor, not {type(array).__name__}"
+                )
+
+    if benchmark is not None and targets is None:
+        raise ValueError("benchmark requires targets")
+    if targets is not None:
+        options, evaluate_options = _benchmark_options(benchmark)
+        targets = _resolve_targets(targets, dataset)
+        n_original = (next(iter(embeddings.values())).shape[0]
+                      if isinstance(embeddings, Mapping) else len(embeddings))
+
+    if metrics is None and targets is None:
         return {}
 
     # Ensure embeddings are numpy
     if torch.is_tensor(embeddings):
+        if targets is not None:
+            embeddings = embeddings.detach()
         embeddings = embeddings.cpu().numpy()
         logger.debug(f"Converted embeddings from tensor to numpy: {embeddings.shape}")
 
@@ -425,10 +648,12 @@ def evaluate(
         log_capabilities(dataset)
 
     # --- Dispatch based on metrics type ---
-    if isinstance(metrics, list):
+    if metrics is None:
+        result = {}
+    elif isinstance(metrics, list):
         # Registry path (programmatic API)
         prewarm_cache(metrics, embeddings, dataset, module, cache=cache)
-        return _evaluate_registry(
+        result = _evaluate_registry(
             embeddings,
             metrics=metrics,
             dataset=dataset,
@@ -442,7 +667,7 @@ def evaluate(
             metrics, embeddings, dataset, module,
             knn_cache_dir=cache_dir, cache=cache, outputs=outputs,
         )
-        return _evaluate_hydra(
+        result = _evaluate_hydra(
             embeddings,
             metrics=metrics,
             outputs=outputs,
@@ -450,6 +675,13 @@ def evaluate(
             module=module,
             cache=cache,
         )
+
+    if targets is not None:
+        result["benchmark"] = _run_targets(
+            embeddings, dataset, targets, options, evaluate_options,
+            n_original, embedding_sample_indices,
+        )
+    return result
 
 
 def evaluate_metrics(
@@ -459,6 +691,8 @@ def evaluate_metrics(
     module: object | None = None,
     dataset: object | None = None,
     cache: dict | None = None,
+    targets=None,
+    benchmark: dict | None = None,
     **kwargs,
 ) -> dict[str, Any]:
     """Evaluate named metrics on embeddings without Hydra.
@@ -472,6 +706,8 @@ def evaluate_metrics(
         dataset: Optional dataset object (for dataset-context metrics).
         cache: Optional shared cache dict. Created internally if None.
             Pass a dict to share kNN/eigenvalue caches across calls.
+        targets: As in ``evaluate()``.
+        benchmark: As in ``evaluate()``.
         **kwargs: Additional params forwarded to all metrics.
 
     Returns:
@@ -484,5 +720,7 @@ def evaluate_metrics(
         module=module,
         dataset=dataset,
         cache=cache,
+        targets=targets,
+        benchmark=benchmark,
         **kwargs,
     )

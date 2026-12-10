@@ -19,6 +19,7 @@ import functools
 import importlib
 import inspect
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
@@ -420,6 +421,37 @@ def _resolve_metrics(metrics=None):
     )
 
 
+def _resolve_benchmark(targets, benchmark) -> tuple:
+    """Validate benchmark options and convert configuration containers.
+
+    Args:
+        targets: Targets or target specs for evaluation.
+        benchmark: Optional mapping of benchmark options.
+
+    Returns:
+        Pair of targets and benchmark options with configuration containers resolved.
+
+    Raises:
+        ValueError: If benchmark options are supplied without targets.
+        TypeError: If benchmark options are not a mapping or None.
+    """
+    if benchmark is not None and targets is None:
+        raise ValueError("benchmark requires targets")
+    if targets is not None or benchmark is not None:
+        try:
+            from omegaconf import DictConfig, ListConfig, OmegaConf
+        except ImportError:
+            pass
+        else:
+            if isinstance(benchmark, DictConfig):
+                benchmark = OmegaConf.to_container(benchmark, resolve=True)
+            if isinstance(targets, (ListConfig, DictConfig)):
+                targets = OmegaConf.to_container(targets, resolve=True)
+    if benchmark is not None and not isinstance(benchmark, Mapping):
+        raise TypeError("benchmark must be a mapping or None")
+    return targets, benchmark
+
+
 def _resolve_sampling(sampling=None):
     """Resolve sampling specification to instantiated sampler objects.
 
@@ -460,6 +492,8 @@ def run(
     time: np.ndarray | None = None,
     data_kwargs: dict[str, Any] | None = None,
     return_input_data: bool = False,
+    targets=None,
+    benchmark=None,
     **kwargs,
 ) -> dict[str, Any]:
     """
@@ -492,6 +526,13 @@ def run(
             ``**kwargs`` on purpose: those go to the *algorithm*, and one bag for both would
             make ``n_components`` ambiguous. Unknown keys raise from the DataModule rather
             than being dropped.
+        targets: A Target, a list/tuple of Targets, ``"labels"``, or a list of target
+            specs (mappings), as in ``evaluate()``. Runs the benchmark on the embeddings and
+            puts its ``BenchmarkResult`` at ``result["benchmark"]``. Never forwarded to the
+            algorithm.
+
+        benchmark: A mapping of ``evaluate()`` benchmark options (a ``DictConfig`` becomes
+            a plain dict). Requires targets. Never forwarded to the algorithm.
         **kwargs: Constructor arguments for the ALGORITHM (``n_components``, ``knn``,
             ``n_landmark``, ``resolution``, …), on **every** string form —
             ``algorithm='pca'``, ``algorithms={'latent': 'pca'}`` and
@@ -511,7 +552,8 @@ def run(
 
             ``neighborhood_size`` is the one argument the lightning path still drops. It is
             NOT a named parameter of ``run`` — ``run``'s signature is ``(input_data, data,
-            algorithm, algorithms, metrics, sampling, seed, time, data_kwargs, **kwargs)`` — it
+            algorithm, algorithms, metrics, sampling, seed, time, data_kwargs,
+            return_input_data, targets, benchmark, **kwargs)`` — it
             reaches ``_resolve_algorithm`` as a named parameter of THAT (api.py:213) out of
             ``**kwargs``. It is dropped because no LightningModule accepts it and forwarding it
             would break a mixed latent+lightning sweep that sets one value for both. Measured:
@@ -522,7 +564,7 @@ def run(
             channels because ``n_components`` would otherwise be ambiguous between them.
 
     Returns:
-        Dict with keys: embeddings, label, metadata, scores.
+        Dict with keys: embeddings, label, metadata, scores, and optionally benchmark.
 
     Examples:
         >>> result = run(data='swissroll', algorithm='pca')
@@ -536,6 +578,7 @@ def run(
     from lightning import Trainer
     from manylatents.experiment import run_experiment
 
+    targets, benchmark = _resolve_benchmark(targets, benchmark)
     neighborhood_size = kwargs.pop("neighborhood_size", None)
 
     datamodule = _resolve_datamodule(input_data=input_data, data=data, seed=seed, time=time,
@@ -562,4 +605,6 @@ def run(
         sampling=engine_sampling,
         seed=seed,
         return_input_data=return_input_data,
+        targets=targets,
+        benchmark=benchmark,
     )
