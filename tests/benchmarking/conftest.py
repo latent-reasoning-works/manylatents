@@ -104,3 +104,14 @@ def golden_record(name):
     from .golden.make_golden import load_golden
 
     return load_golden()["fixtures"][name]
+
+
+def skip_on_other_versions():
+    """Skip a test that compares floats exactly with the golden record under other library versions."""
+    import pytest
+
+    from .golden.make_golden import load_golden, versions
+
+    recorded = load_golden()["versions"]
+    if versions() != recorded:
+        pytest.skip(f"recorded with {recorded}, installed {versions()}")

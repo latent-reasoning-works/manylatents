@@ -19,7 +19,13 @@ from manylatents.benchmarking.splits import external_split, make_splits
 from manylatents.benchmarking.stats import Primary, _value_rows, summarize
 from manylatents.benchmarking.tasks import Task
 
-from .conftest import fixture_table, golden_record, make_blobs, run_benchmark_primary
+from .conftest import (
+    fixture_table,
+    golden_record,
+    make_blobs,
+    run_benchmark_primary,
+    skip_on_other_versions,
+)
 
 NULL_AND_DECISION_KEYS = ("null_mean", "null_sd", "null_quantile", "null_unit",
                           "n_permutations", "exact", "p_value", "min_attainable_p",
@@ -60,6 +66,7 @@ def _assert_recorded_fields_equal(golden_items, live_items, key, skip):
 
 @pytest.mark.parametrize("name", ["quick_start", "grouped_exact", "unavailable_paths/main"])
 def test_value_rows_equal_the_current_rows(name):
+    skip_on_other_versions()
     table, options = fixture_table(name)
     options = _options(options)
     pairs = _value_rows(table, primary=run_benchmark_primary(), n_boot=options["n_boot"],
@@ -134,6 +141,7 @@ def _summarize(table, options, **kwargs):
 
 @pytest.mark.parametrize("name", ["quick_start", "grouped_exact", "unavailable_paths/main"])
 def test_summarize_equals_the_current_rows(name):
+    skip_on_other_versions()
     table, options = fixture_table(name)
     result = _summarize(table, options)
     golden = golden_record(name)
