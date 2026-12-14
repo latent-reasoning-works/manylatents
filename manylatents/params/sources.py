@@ -98,11 +98,12 @@ def tolerance(meaning: str, **extra: Any) -> dict[str, Any]:
 # Names each library accepts for a distance. Lists, not live lookups, so a declaration is plain
 # data and does not change silently when a library changes; tests compare them to the libraries.
 
-# scikit-learn 1.8.0: Isomap._parameter_constraints["metric"] (a StrOptions).
+# scikit-learn 1.8.0: Isomap._parameter_constraints["metric"] (a StrOptions), without "matching",
+# which scikit-learn 1.10.0 no longer accepts.
 ISOMAP_METRICS = [
     "braycurtis", "canberra", "chebyshev", "cityblock", "correlation", "cosine", "dice",
     "euclidean", "hamming", "haversine", "jaccard", "l1", "l2", "mahalanobis", "manhattan",
-    "matching", "minkowski", "nan_euclidean", "precomputed", "rogerstanimoto", "russellrao",
+    "minkowski", "nan_euclidean", "precomputed", "rogerstanimoto", "russellrao",
     "seuclidean", "sokalmichener", "sokalsneath", "sqeuclidean", "wminkowski", "yule",
 ]
 

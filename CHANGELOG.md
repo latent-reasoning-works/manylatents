@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Isomap no longer offers the `matching` distance for `metric` and `input_metric`: scikit-learn 1.10.0
+  does not accept it.
 - `ReebGraphModule.fit` builds only vertices and edges with `max_dim=1`. This avoids
   cubic memory use from unused triangles on well-separated clusters while preserving
   the fitted graph and membership. The `_vietoris_rips` default remains `max_dim=2`.
