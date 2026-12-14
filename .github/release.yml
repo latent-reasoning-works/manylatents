@@ -1,0 +1,21 @@
+# Groups the notes that GitHub generates for a release ("Generate release notes").
+# The narrative note of each release is in docs/notes/; link it at the top of the release body.
+changelog:
+  exclude:
+    labels:
+      - duplicate
+      - invalid
+      - wontfix
+  categories:
+    - title: Added and changed
+      labels:
+        - enhancement
+    - title: Fixed
+      labels:
+        - bug
+    - title: Documentation
+      labels:
+        - documentation
+    - title: Other changes
+      labels:
+        - "*"

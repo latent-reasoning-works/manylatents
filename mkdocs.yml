@@ -28,6 +28,7 @@ nav:
   - Data: data.md
   - Metrics: metrics.md
   - Evaluation: evaluation.md
+  - Benchmarks: benchmarking.md
   - Cache Protocol: cache.md
   - Callbacks: callbacks.md
   - Extensions: extensions.md
@@ -35,3 +36,7 @@ nav:
   - Probing: probing.md
   - Testing: testing.md
   - Contributing: contributing.md
+  - Notes:
+      - notes/index.md
+      - .plan: notes/plan.md
+      - Next release (draft): notes/unreleased.md

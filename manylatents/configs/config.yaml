@@ -10,6 +10,7 @@ defaults:
   - metrics: null
   - trainer: null # instantiate only if network is being passed
   - optional sampling: null
+  - optional benchmark: null
   - experiment: null
   - optional cluster: null  # NEW: enables cluster=mila
   - optional resources: null  # NEW: enables resources=gpu

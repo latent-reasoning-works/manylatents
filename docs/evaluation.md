@@ -2,6 +2,26 @@
 
 How manyLatents dispatches, evaluates, and samples embeddings. The core engine lives in `experiment.py`; evaluation helpers live in `evaluate.py`.
 
+## evaluate() with targets
+
+A target is a named vector of values to predict. Pass targets to add a
+`"benchmark"` key to the metric dictionary. Its value is a `BenchmarkResult`,
+which holds benchmark rows, comparisons, and a manifest.
+
+With an embedding and a dataset that provides labels:
+
+```python
+from manylatents.evaluate import evaluate
+
+scores = evaluate(embedding, dataset=dataset, targets="labels",
+                  benchmark={"folds": 3})
+result = scores["benchmark"]
+```
+
+See [evaluate() with targets](benchmarking.md#evaluate-with-targets) for accepted targets,
+benchmark options, representations, and sampling rules. Without targets or
+benchmark options, evaluation is unchanged.
+
 === "Dispatch"
 
     ## Algorithm Dispatch

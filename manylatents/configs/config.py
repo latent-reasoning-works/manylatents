@@ -80,3 +80,6 @@ class Config:
 
     sampling: Optional[Dict[str, Any]] = None
     """Configuration for pre-fit and post-fit sampling strategies."""
+
+    benchmark: Optional[Dict[str, Any]] = None
+    """Benchmark node: target specs (``targets``) and run_benchmark options (``options``)."""
