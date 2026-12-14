@@ -1,0 +1,3040 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+        <link rel="canonical" href="https://latent-reasoning-works.github.io/manylatents/benchmarking/">
+      
+      
+        <link rel="prev" href="../evaluation/">
+      
+      
+        <link rel="next" href="../cache/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Benchmarks - manylatents</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#benchmarks" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="manylatents" class="md-header__button md-logo" aria-label="manylatents" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            manylatents
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Benchmarks
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="manylatents" class="md-nav__button md-logo" aria-label="manylatents" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    manylatents
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../algorithms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Algorithms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../data/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../metrics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evaluation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-it-answers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What it answers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-seam-not-a-host" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A seam, not a host
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#terms" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Terms
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#quick-start" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Quick start
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-layers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The layers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tasks-and-splits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tasks and splits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#producers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Producers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#inputs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Inputs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#folds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Folds
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#readers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Readers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#measures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measures
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-score-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The score table
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-reference-table-format" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The reference table format
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#statistics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Statistics
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#suites" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Suites
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#trained-and-pretrained-models" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trained and pretrained models
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#saved-probes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Saved probes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#intervals-and-comparisons" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Intervals and comparisons
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-null-and-the-decision" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The null and the decision
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#wiring" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wiring
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Wiring">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#evaluate-with-targets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        evaluate() with targets
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#python-and-command-line-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Python and command-line runs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#multiple-jobs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Multiple jobs
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-result" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The result
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cost-and-memory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cost and memory
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#not-in-v01" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Not in v0.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cache/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cache Protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../callbacks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Callbacks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../extensions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Extensions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api_usage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../probing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Probing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_14" >
+        
+          
+          <label class="md-nav__link" for="__nav_14" id="__nav_14_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Notes
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_14_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_14">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Notes
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../notes/plan/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    .plan
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../notes/unreleased/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Next release (draft)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-it-answers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What it answers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-seam-not-a-host" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A seam, not a host
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#terms" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Terms
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#quick-start" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Quick start
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-layers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The layers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tasks-and-splits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tasks and splits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#producers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Producers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#inputs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Inputs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#folds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Folds
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#readers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Readers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#measures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measures
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-score-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The score table
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-reference-table-format" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The reference table format
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#statistics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Statistics
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#suites" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Suites
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#trained-and-pretrained-models" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trained and pretrained models
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#saved-probes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Saved probes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#intervals-and-comparisons" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Intervals and comparisons
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-null-and-the-decision" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The null and the decision
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#wiring" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wiring
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Wiring">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#evaluate-with-targets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        evaluate() with targets
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#python-and-command-line-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Python and command-line runs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#multiple-jobs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Multiple jobs
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-result" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The result
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cost-and-memory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cost and memory
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#not-in-v01" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Not in v0.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="benchmarks">Benchmarks</h1>
+<h2 id="what-it-answers">What it answers</h2>
+<p><code>manylatents.benchmarking</code> benchmarks models on tasks. It answers this question:</p>
+<blockquote>
+<p>For a set of (input, target) pairs, how well does each of a set of models predict the target from the input,
+by a set of quantitative measures?</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>Act</th>
+<th>Work</th>
+<th>Home</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Measure</td>
+<td>Compare an artifact with a reference and return a number.</td>
+<td><code>manylatents.metrics</code></td>
+</tr>
+<tr>
+<td>Perform</td>
+<td>Run models on tasks and report scores, intervals, a null and a decision on a primary named in advance.</td>
+<td><code>manylatents.benchmarking</code></td>
+</tr>
+<tr>
+<td>Judge</td>
+<td>Judge a claim about a system from its records and a bar fixed in advance.</td>
+<td>Outside manylatents.</td>
+</tr>
+</tbody>
+</table>
+<p><code>evaluate()</code> is the front door. Without targets it computes the requested geometry metrics. With targets it also runs
+a benchmark. See <a href="../evaluation/">Evaluation</a>. <code>import manylatents.benchmarking</code>
+loads numpy, scipy, pandas and scikit-learn only. It imports no torch, lightning or hydra.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">manylatents.benchmarking</span><span class="w"> </span><span class="kn">import</span> <span class="n">Representation</span><span class="p">,</span> <span class="n">Target</span><span class="p">,</span> <span class="n">run_benchmark</span>
+</code></pre></div>
+<h2 id="a-seam-not-a-host">A seam, not a host</h2>
+<p>manylatents ships the machinery, not benchmarks: no datasets, no curated task lists and no leaderboard in this package.
+A benchmark plugs in through <code>BenchmarkSource</code>, a protocol for loading tasks and their inputs:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">os</span><span class="w"> </span><span class="kn">import</span> <span class="n">PathLike</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Protocol</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">manylatents.benchmarking</span><span class="w"> </span><span class="kn">import</span> <span class="n">LoadedBenchmark</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">BenchmarkSource</span><span class="p">(</span><span class="n">Protocol</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">load</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">PathLike</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">LoadedBenchmark</span><span class="p">:</span> <span class="o">...</span>
+</code></pre></div>
+<p><code>LoadedBenchmark</code> contains <code>tasks</code>, <code>splits</code>, <code>producers</code>, <code>external</code> and <code>measures</code>.
+<code>external</code> is a <code>ScoreTable</code> or None. <code>TableSource</code> implements the reference format described below.
+An adapter for a specific benchmark lives with its user. manylatents never redistributes a benchmark's data.
+Runs N' Poses (Škrinjar et al. 2025) is a public example of a structure benchmark whose predictions come from elsewhere.
+This package supplies neither its adapter nor its data.</p>
+<h2 id="terms">Terms</h2>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>item</td>
+<td>One unit that is predicted and scored, identified by an item id.</td>
+</tr>
+<tr>
+<td>task</td>
+<td>Truth associated with items, with a kind, role and optional groups and strata.</td>
+</tr>
+<tr>
+<td>split</td>
+<td>A shared assignment of items to training and testing.</td>
+</tr>
+<tr>
+<td>producer</td>
+<td>A component that returns predictions for a task and split.</td>
+</tr>
+<tr>
+<td>prediction</td>
+<td>A model's output for one item, such as a label, number or reference to an object.</td>
+</tr>
+<tr>
+<td>scorer</td>
+<td>A component that compares prediction with truth and owns any alignment between them.</td>
+</tr>
+<tr>
+<td>score table</td>
+<td>The table between scoring and statistics, with values, statuses and retained predictions.</td>
+</tr>
+<tr>
+<td>stratum</td>
+<td>An item label used to report a subset of a task separately.</td>
+</tr>
+<tr>
+<td>suite</td>
+<td>Tasks, producers, measures, splits and statistics options fixed before a run.</td>
+</tr>
+<tr>
+<td>representation</td>
+<td>A named array of n rows × d features. All representations have the same rows in the same order.</td>
+</tr>
+<tr>
+<td>stage</td>
+<td><code>pre</code> is a representation before the embedding, such as the data or the input to the embedding step. <code>post</code> is an embedding.</td>
+</tr>
+<tr>
+<td>target</td>
+<td>A named vector of n values to predict, either <code>categorical</code> or <code>continuous</code>.</td>
+</tr>
+<tr>
+<td>role</td>
+<td><code>signal</code> means the representation should let a reader predict the target, such as a cell type, condition or time. <code>nuisance</code> means it should not, such as a batch.</td>
+</tr>
+<tr>
+<td>groups</td>
+<td>An optional vector of n group ids, such as a sample or donor. Grouped folds keep a group on one side.</td>
+</tr>
+<tr>
+<td>reader</td>
+<td>A predictor fitted on the train rows of a representation, such as <code>baseline</code>, <code>knn</code> or <code>linear</code>.</td>
+</tr>
+<tr>
+<td>measure</td>
+<td>An item or set function that compares truth with prediction and declares its direction and optional chance level.</td>
+</tr>
+<tr>
+<td>cell</td>
+<td>One combination of producer, task, measure and stratum; for a reader, the producer identifies its representation and reader.</td>
+</tr>
+<tr>
+<td>chance</td>
+<td>The analytic value of the measure for a reader whose output does not depend on the truth.</td>
+</tr>
+<tr>
+<td>null</td>
+<td>The measured distribution of the measure when the target is permuted.</td>
+</tr>
+<tr>
+<td>primary</td>
+<td>The measure and reader or producers selected before the run for decisions on all items. Stratum rows are reported only.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="quick-start">Quick start</h2>
+<p>Run this example in a Python session:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">manylatents.benchmarking</span><span class="w"> </span><span class="kn">import</span> <span class="n">Representation</span><span class="p">,</span> <span class="n">Target</span><span class="p">,</span> <span class="n">run_benchmark</span>
+
+<span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+<span class="n">n_donors</span><span class="p">,</span> <span class="n">per_donor</span> <span class="o">=</span> <span class="mi">20</span><span class="p">,</span> <span class="mi">30</span>                      <span class="c1"># 600 rows</span>
+<span class="n">n</span> <span class="o">=</span> <span class="n">n_donors</span> <span class="o">*</span> <span class="n">per_donor</span>
+<span class="n">donor</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">repeat</span><span class="p">([</span><span class="sa">f</span><span class="s2">"donor</span><span class="si">{</span><span class="n">i</span><span class="si">:</span><span class="s2">02d</span><span class="si">}</span><span class="s2">"</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_donors</span><span class="p">)],</span> <span class="n">per_donor</span><span class="p">)</span>
+<span class="n">batch</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">repeat</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">n_donors</span><span class="p">)</span> <span class="o">%</span> <span class="mi">2</span><span class="p">,</span> <span class="n">per_donor</span><span class="p">)</span>   <span class="c1"># constant within each donor</span>
+<span class="n">cell_type</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">integers</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="n">size</span><span class="o">=</span><span class="n">n</span><span class="p">)</span>                  <span class="c1"># varies within each donor</span>
+
+<span class="n">centers</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="n">scale</span><span class="o">=</span><span class="mf">3.0</span><span class="p">,</span> <span class="n">size</span><span class="o">=</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="mi">20</span><span class="p">))</span>
+<span class="n">X</span> <span class="o">=</span> <span class="n">centers</span><span class="p">[</span><span class="n">cell_type</span><span class="p">]</span> <span class="o">+</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="n">size</span><span class="o">=</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="mi">20</span><span class="p">))</span>
+<span class="n">X</span><span class="p">[:,</span> <span class="p">:</span><span class="mi">5</span><span class="p">]</span> <span class="o">+=</span> <span class="mf">2.0</span> <span class="o">*</span> <span class="n">batch</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span>                  <span class="c1"># a batch shift in five features</span>
+<span class="n">embedding</span> <span class="o">=</span> <span class="n">X</span><span class="p">[:,</span> <span class="mi">5</span><span class="p">:]</span> <span class="o">@</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="n">size</span><span class="o">=</span><span class="p">(</span><span class="mi">15</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>   <span class="c1"># a 2-D map without the shifted features</span>
+
+<span class="n">result</span> <span class="o">=</span> <span class="n">run_benchmark</span><span class="p">(</span>
+    <span class="n">representations</span><span class="o">=</span><span class="p">[</span>
+        <span class="n">Representation</span><span class="p">(</span><span class="s2">"data"</span><span class="p">,</span> <span class="n">X</span><span class="p">,</span> <span class="n">stage</span><span class="o">=</span><span class="s2">"pre"</span><span class="p">),</span>
+        <span class="n">Representation</span><span class="p">(</span><span class="s2">"embedding"</span><span class="p">,</span> <span class="n">embedding</span><span class="p">,</span> <span class="n">stage</span><span class="o">=</span><span class="s2">"post"</span><span class="p">,</span> <span class="n">fit_scope</span><span class="o">=</span><span class="s2">"all_rows"</span><span class="p">),</span>
+    <span class="p">],</span>
+    <span class="n">targets</span><span class="o">=</span><span class="p">[</span>
+        <span class="n">Target</span><span class="p">(</span><span class="s2">"cell_type"</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="s2">"T"</span><span class="p">,</span> <span class="s2">"B"</span><span class="p">,</span> <span class="s2">"NK"</span><span class="p">])[</span><span class="n">cell_type</span><span class="p">],</span> <span class="n">kind</span><span class="o">=</span><span class="s2">"categorical"</span><span class="p">,</span>
+               <span class="n">role</span><span class="o">=</span><span class="s2">"signal"</span><span class="p">,</span> <span class="n">groups</span><span class="o">=</span><span class="n">donor</span><span class="p">),</span>
+        <span class="n">Target</span><span class="p">(</span><span class="s2">"batch"</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="s2">"run1"</span><span class="p">,</span> <span class="s2">"run2"</span><span class="p">])[</span><span class="n">batch</span><span class="p">],</span> <span class="n">kind</span><span class="o">=</span><span class="s2">"categorical"</span><span class="p">,</span>
+               <span class="n">role</span><span class="o">=</span><span class="s2">"nuisance"</span><span class="p">,</span> <span class="n">groups</span><span class="o">=</span><span class="n">donor</span><span class="p">),</span>
+    <span class="p">],</span>
+<span class="p">)</span>
+
+<span class="n">rows</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">rows</span><span class="p">)</span>
+<span class="n">primary</span> <span class="o">=</span> <span class="n">rows</span><span class="p">[</span><span class="n">rows</span><span class="p">[</span><span class="s2">"primary"</span><span class="p">]]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">primary</span><span class="p">[[</span><span class="s2">"representation"</span><span class="p">,</span> <span class="s2">"target"</span><span class="p">,</span> <span class="s2">"value"</span><span class="p">,</span> <span class="s2">"ci_low"</span><span class="p">,</span> <span class="s2">"ci_high"</span><span class="p">,</span> <span class="s2">"null_mean"</span><span class="p">,</span>
+               <span class="s2">"p_value"</span><span class="p">,</span> <span class="s2">"decision"</span><span class="p">]]</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">to_string</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+
+<span class="n">paths</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="s2">"benchmark_out"</span><span class="p">)</span>   <span class="c1"># results.csv, comparisons.csv, manifest.json</span>
+</code></pre></div>
+<p>Output with numpy 2.2 and scikit-learn 1.8 follows. Other versions can differ slightly.</p>
+<div class="highlight"><pre><span></span><code>representation    target  value  ci_low  ci_high  null_mean  p_value         decision
+          data cell_type  1.000   1.000    1.000      0.328     0.01       above_null
+          data     batch  0.948   0.921    0.971      0.442     0.01 not_below_margin
+     embedding cell_type  0.820   0.790    0.851      0.331     0.01       above_null
+     embedding     batch  0.475   0.408    0.536      0.424     0.21 not_below_margin
+</code></pre></div>
+<ul>
+<li>The run gives 24 rows: 2 representations × 2 targets × 3 readers × 2 measures.
+  It gives 28 comparisons: 12 <code>post_minus_pre</code> and 16 <code>reader_minus_baseline</code>.</li>
+<li>Only primary rows carry a decision. The others have <code>decision = "reported"</code>.</li>
+<li>Both representations let the <code>knn</code> reader predict <code>cell_type</code> well above its null: <code>above_null</code>.</li>
+<li>The <code>data</code> row of <code>batch</code> is <code>not_below_margin</code>: a reader predicts the batch with value 0.948.</li>
+<li>The <code>embedding</code> row of <code>batch</code> is near chance, but it is also <code>not_below_margin</code>.
+  With 20 donors, the upper bound 0.536 exceeds the no-signal level 0.424 by more than <code>margin = 0.05</code>.
+  The no-signal level is <code>min(null_mean, chance)</code>.
+  The rule is strict so a nuisance target cannot pass because the data set is small.
+  With 40 donors of 50 rows, the same construction gives <code>below_margin</code> for the embedding.
+  That construction has 2,000 rows.</li>
+<li><code>result.write(folder)</code> makes the folder and writes three files.</li>
+</ul>
+<h2 id="the-layers">The layers</h2>
+<div class="highlight"><pre><span></span><code>tasks + splits ──► producers ──► predictions ──► scorers ──► score table ──► statistics ──► rows, comparisons, manifest
+                    (readers,                     (array      (the contract)  (pooling, bootstrap,
+                     given files,                  measures,                   null, strata, decisions)
+                     engine, tools)                tools)
+</code></pre></div>
+<p>The diagram includes future producers and scorers. The engine producer, tool producer and structure scorer are not
+implemented in v0.1.</p>
+<p>Tasks and splits define truth and the shared assignment. Their public names are <code>Task</code>, <code>Target</code>, <code>SplitPlan</code>,
+<code>make_splits</code>, <code>holdout_split</code> and <code>external_split</code>. <code>BenchmarkSource</code>, <code>LoadedBenchmark</code> and <code>TableSource</code> load inputs.</p>
+<p>Producers make predictions on those splits. Their public names are <code>Representation</code>, <code>Producer</code>, <code>Predictions</code>,
+<code>SeedPredictions</code>, <code>ReaderProducer</code>, <code>GivenPredictions</code>, <code>LinearProbe</code>, <code>fit_linear_probe</code>, <code>LoadedProbe</code> and
+<code>save_knn_reference</code>.</p>
+<p>Scorers and measures turn predictions into values. Prediction measures live at <code>manylatents.metrics.prediction</code>.
+The benchmarking package exports <code>ExternalMeasure</code>, <code>ExternalScores</code> and <code>SuccessRule</code> for values computed elsewhere.</p>
+<p>The score table keeps the inputs needed for statistics. Its public names are <code>ScoreTable</code>, <code>score</code>, <code>SCORE_SCHEMA</code>
+and <code>SCORE_FIELDS</code>.</p>
+<p>Statistics use shared draws to compute intervals, the null and comparisons. Their public names are <code>Primary</code>,
+<code>summarize</code> and <code>merge_scores</code>. <code>Suite</code> and <code>run_suite</code> compose these layers; <code>run_benchmark</code> composes the reader case.
+<code>BenchmarkResult</code>, <code>ROW_SCHEMA</code>, <code>COMPARISON_SCHEMA</code>, <code>MANIFEST_SCHEMA</code>, <code>ROW_FIELDS</code>, <code>COMPARISON_FIELDS</code> and
+<code>MODULE_VERSION</code> describe the outputs.</p>
+<h2 id="tasks-and-splits">Tasks and splits</h2>
+<p><code>Task(name, item_ids, truth, kind, role="signal", source="provided", groups=None, strata=None)</code> defines a task.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>Non-empty string.</td>
+</tr>
+<tr>
+<td><code>item_ids</code></td>
+<td>Non-empty iterable, converted to unique strings in item order.</td>
+</tr>
+<tr>
+<td><code>truth</code></td>
+<td>One value per item, or a mapping keyed by item id. Unknown mapping keys are refused.</td>
+</tr>
+<tr>
+<td><code>kind</code></td>
+<td><code>categorical</code>, <code>continuous</code> or <code>object</code>.</td>
+</tr>
+<tr>
+<td><code>role</code>, <code>source</code></td>
+<td><code>signal</code> or <code>nuisance</code>; <code>provided</code> or <code>derived</code>.</td>
+</tr>
+<tr>
+<td><code>groups</code></td>
+<td>Optional group ids in item order, with no missing ids.</td>
+</tr>
+<tr>
+<td><code>strata</code></td>
+<td>Optional labels in item order, with no missing labels; <code>all</code> is reserved.</td>
+</tr>
+</tbody>
+</table>
+<p>Categorical and continuous tasks normalize truth as <code>Target</code> does. Missing truth is removed by the split.
+Object truth is a sequence of objects or a mapping with every item present; None is refused.
+<code>Target.as_task(item_ids=None)</code> makes a row-aligned task. Without ids it uses string row numbers from <code>"0"</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Constructor</th>
+<th>Split kind</th>
+<th>Scored items</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>make_splits(task, folds=5, seeds=(0,))</code></td>
+<td><code>kfold</code>, <code>group_kfold</code> or <code>leave_one_group_out</code></td>
+<td>All kept items.</td>
+</tr>
+<tr>
+<td><code>holdout_split(task, test_items, seeds=(0,))</code></td>
+<td><code>holdout</code></td>
+<td>The named test items that remain after missing truth is removed.</td>
+</tr>
+<tr>
+<td><code>external_split(task, training_cutoff=None)</code></td>
+<td><code>external</code></td>
+<td>All kept items, with seed 0 and no train items.</td>
+</tr>
+</tbody>
+</table>
+<p><code>folds</code>, <code>seeds</code> and <code>training_cutoff</code> in these constructors are keyword-only.
+<code>SplitPlan.train_items(seed, fold)</code> and <code>test_items(seed, fold)</code> return ids in task order.
+<code>scored_items(seed)</code> returns all test ids in task order. For holdout, train assignments are -1 and test assignments are 0.
+For external, all assignments are 0. <code>split_id</code> joins the per-seed assignment hashes with <code>|</code>.
+An unavailable design has no assignments; asking it for items raises <code>ValueError</code>.</p>
+<p>A holdout requires non-empty test ids, known to the task, and at least one train item before removing missing truth.
+Holdout and external designs do not remove rare classes. They are unavailable with fewer than 3 scored groups when
+groups are supplied, or with no scored rows. A non-object holdout is unavailable if no train rows remain.
+Categorical scored truth must have at least 2 classes; continuous scored truth must not be constant.
+The notes are <code>fewer than 3 groups (N)</code>, <code>no rows left</code>, <code>no train rows left</code>, <code>fewer than 2 classes (N)</code> and
+<code>the target is constant</code>, with N replaced by the count.</p>
+<p>An object task takes only holdout or external splits. For a task named <code>pose</code>, a fold request raises <code>ValueError</code>:</p>
+<p><div class="highlight"><pre><span></span><code>task 'pose': an object task takes only a holdout or an external split
+</code></pre></div>
+Holdout test ids are selected by the caller. Unlike grouped folds, holdout does not check that groups stay on one side.</p>
+<h2 id="producers">Producers</h2>
+<p><code>Producer</code> is the interface for making predictions:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Protocol</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">manylatents.benchmarking</span><span class="w"> </span><span class="kn">import</span> <span class="n">Task</span><span class="p">,</span> <span class="n">SplitPlan</span><span class="p">,</span> <span class="n">Predictions</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Producer</span><span class="p">(</span><span class="n">Protocol</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">stage</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+    <span class="n">refit</span><span class="p">:</span> <span class="nb">bool</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">produce</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">task</span><span class="p">:</span> <span class="n">Task</span><span class="p">,</span> <span class="n">split</span><span class="p">:</span> <span class="n">SplitPlan</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Predictions</span><span class="p">:</span> <span class="o">...</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">fingerprint</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span> <span class="o">...</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">row_fields</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">task</span><span class="p">:</span> <span class="n">Task</span><span class="p">,</span> <span class="n">predictions</span><span class="p">:</span> <span class="n">Predictions</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span> <span class="o">...</span>
+</code></pre></div>
+<p><code>Predictions</code> has <code>model</code>, <code>task</code>, <code>split_id</code>, <code>per_seed</code>, <code>error</code> and <code>meta</code>.
+Each <code>SeedPredictions</code> has <code>seed</code>, <code>item_ids</code>, <code>folds</code>, <code>values</code>, <code>missing</code> and <code>fold_result</code>.
+Values follow scored item order; <code>missing</code> is a boolean mask. Only <code>MeasurementUnavailable</code> becomes an error value.
+Other exceptions propagate.</p>
+<p>The built-in producers put <code>stage</code>, <code>refit</code>, <code>reader</code>, <code>row_fields</code>, <code>fingerprint</code>, <code>params_hash</code>, <code>module_version</code>,
+<code>training_cutoff</code> and <code>seconds</code> in <code>Predictions.meta</code>. A loaded probe also records <code>training_split_id</code>.
+A fingerprint identifies producer inputs; <code>params_hash</code> identifies parameters.</p>
+<p><code>ReaderProducer(representation, reader)</code> names its model <code>&lt;representation&gt;/&lt;reader&gt;</code> and can refit.
+The reader is a built-in name, a <code>(name, factory)</code> pair or a resolved <code>ReaderSpec</code> from the internal reader module.
+It uses out-of-fold predictions for folds. For holdout, <code>fit_predict_holdout</code> fits only on train items and predicts
+only test items. A reader requires categorical or continuous truth and refuses an external split.</p>
+<div class="highlight"><pre><span></span><code><span class="n">GivenPredictions</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">predictions</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">stage</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">training_cutoff</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">target_seen</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">meta</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><code>GivenPredictions</code> cannot refit. It accepts an item-to-value mapping or a DataFrame with <code>item_id</code> and <code>prediction</code>.
+An optional <code>task</code> column makes the frame task-specific. Duplicate predictions and unknown item ids are refused.
+An absent item, None, NaN or an empty string marks a missing prediction. Non-finite continuous predictions are missing;
+a continuous value that cannot convert to float raises. A categorical prediction outside the known classes is encoded
+as an unseen class, not as missing. <code>target_seen</code> records whether the pipeline saw the target; <code>meta</code> adds row fields.</p>
+<h2 id="inputs">Inputs</h2>
+<p>The constructors are <code>Representation(name, array, stage, fit_scope="unknown", target_seen_by_pipeline=frozenset(), meta={})</code>
+and <code>Target(name, values, kind, role="signal", source="provided", groups=None)</code>. CSR means compressed sparse row storage.</p>
+<table>
+<thead>
+<tr>
+<th>Representation field</th>
+<th>Allowed values and default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>Required non-empty string, unique among representations.</td>
+</tr>
+<tr>
+<td><code>array</code></td>
+<td>Required dense array-like or scipy sparse matrix of shape <code>(n, d)</code>, with at least one row and column. Real numeric or bool. float32 and float64 are kept. Every other numeric type (float16, integer and bool) becomes float64. Sparse input becomes CSR and stays sparse. Non-finite values raise <code>ValueError</code>.</td>
+</tr>
+<tr>
+<td><code>stage</code></td>
+<td>Required: <code>"pre"</code> or <code>"post"</code>.</td>
+</tr>
+<tr>
+<td><code>fit_scope</code></td>
+<td><code>"all_rows"</code>, <code>"train_rows"</code>, <code>"external"</code> or <code>"unknown"</code>. Default <code>"unknown"</code>. Recorded only.</td>
+</tr>
+<tr>
+<td><code>target_seen_by_pipeline</code></td>
+<td><code>True</code> means every target; a target name or a set of target names identifies specific targets. Default: none. An unknown target name raises <code>ValueError</code>. Primary rows for a target the pipeline saw are <code>descriptive</code>.</td>
+</tr>
+<tr>
+<td><code>meta</code></td>
+<td>Mapping of non-empty string keys to scalar bool, int, float, str or None values. Default empty. A NaN value becomes None. An infinite value raises <code>ValueError</code>. Keys become extra columns in each row of the representation. A key that is also a row field raises <code>ValueError</code>.</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Target field</th>
+<th>Allowed values and default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>Required non-empty string, unique among targets.</td>
+</tr>
+<tr>
+<td><code>values</code></td>
+<td>Required vector of n values.</td>
+</tr>
+<tr>
+<td><code>kind</code></td>
+<td>Required: <code>"categorical"</code> or <code>"continuous"</code>.</td>
+</tr>
+<tr>
+<td><code>role</code></td>
+<td><code>"signal"</code>, the default, or <code>"nuisance"</code>.</td>
+</tr>
+<tr>
+<td><code>source</code></td>
+<td><code>"provided"</code>, the default, means the user's annotation. <code>"derived"</code> means computed from the same data, such as cluster labels. Primary rows for a derived target are <code>descriptive</code>.</td>
+</tr>
+<tr>
+<td><code>groups</code></td>
+<td>None, the default, or n group ids, such as donors or samples.</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>A missing value, such as None, NaN or an empty string, removes that row from that target only.
+  Other targets keep the row. Counts appear in <code>n_rows_removed</code> and the manifest's <code>n_missing</code>.</li>
+<li>A missing group id raises <code>ValueError</code>.</li>
+<li>Every representation, target and groups vector must have the same row count and row order.
+  A count mismatch raises <code>ValueError</code>. The caller must ensure the order matches.</li>
+<li>Categorical labels are compared as strings: <code>1</code> and <code>"1"</code> are one class.
+  Group ids are also compared as strings.</li>
+<li>A non-numeric or infinite value in a continuous target raises <code>ValueError</code>.</li>
+<li>Integer arguments accept integer types, including numpy integers, but not bool.
+  This applies to <code>folds</code>, each entry of <code>seeds</code>, <code>n_boot</code>, <code>n_permutations</code> and <code>max_rows</code>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th><code>run_benchmark</code> argument</th>
+<th>Default</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>readers</code></td>
+<td><code>("baseline", "knn", "linear")</code></td>
+<td>Non-empty sequence of built-in names, or mapping of names to factories.</td>
+</tr>
+<tr>
+<td><code>folds</code></td>
+<td><code>5</code></td>
+<td>At least 2.</td>
+</tr>
+<tr>
+<td><code>seeds</code></td>
+<td><code>(0,)</code></td>
+<td>Non-empty sequence of distinct integers from 0 to <code>2**32 - 1</code>.</td>
+</tr>
+<tr>
+<td><code>n_boot</code></td>
+<td><code>1000</code></td>
+<td>0 turns the interval off. Values 1 to 9 raise <code>ValueError</code>. Values 10 to 199 give <code>few_resamples</code>.</td>
+</tr>
+<tr>
+<td><code>n_permutations</code></td>
+<td><code>99</code></td>
+<td>At least 0. 0 turns the null off.</td>
+</tr>
+<tr>
+<td><code>alpha</code></td>
+<td><code>0.05</code></td>
+<td>Strictly between 0 and 1.</td>
+</tr>
+<tr>
+<td><code>margin</code></td>
+<td><code>0.05</code></td>
+<td>Finite and at least 0.</td>
+</tr>
+<tr>
+<td><code>max_rows</code></td>
+<td><code>50_000</code></td>
+<td>Positive integer, or None to keep every row.</td>
+</tr>
+<tr>
+<td><code>comparisons</code></td>
+<td><code>("post_minus_pre", "reader_minus_baseline")</code></td>
+<td>Also accepts <code>model_minus_model</code>; duplicate names are used once.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="folds">Folds</h2>
+<p>These rules describe the fold splits used by <code>run_benchmark</code>.</p>
+<p>A fold assignment specifies which rows are held out together while the reader trains on the rest. One assignment is made per
+target and seed, from the rows that the target keeps. Every representation, reader and permutation of the null uses it. No
+fold assignment reads the labels.</p>
+<table>
+<thead>
+<tr>
+<th>Groups</th>
+<th>Fold assignment</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Given</td>
+<td>Whole groups go to folds. The rule follows scikit-learn <code>GroupKFold</code>: largest group first, into the fold with the fewest rows. The seed breaks ties between groups of equal size.</td>
+</tr>
+<tr>
+<td>None</td>
+<td><code>KFold(n_splits=folds, shuffle=True, random_state=seed)</code> for both target kinds. <code>fold_scheme = "kfold"</code>. It is not stratified.</td>
+</tr>
+</tbody>
+</table>
+<p>Rows of one group are never split between train and test. If there are fewer groups than requested folds, the fold count
+becomes the group count. When the fold count equals the group count, <code>fold_scheme = "leave_one_group_out"</code>. Otherwise grouped
+folds have <code>fold_scheme = "group_kfold"</code>. Fewer than 3 groups makes every cell of that target <code>unavailable</code>, with note <code>fewer
+than 3 groups (N)</code>. Here N is the group count.</p>
+<p>Label-free folds are needed because the null re-votes the <code>knn</code> reader on the same folds. Folds stratified on observed labels
+are not stratified for a permuted target. The null would then measure another statistic, and the test would reject too often.
+The pooled measure already handles a test fold that lacks a class, as described under Measures.</p>
+<p>A categorical class with fewer rows than the fold count is removed, with or without groups. The manifest lists
+<code>removed_classes</code> and <code>n_rows_rare</code>. Those rows count in <code>n_rows_removed</code>. Other unavailable cases are fewer than 2 classes
+left, a constant continuous target, or fewer rows than folds without groups.</p>
+<p><code>split_id</code> is the first 12 hex digits of the SHA-256 of the fold vector (as int64). A row joins the split ids of its seeds
+with <code>|</code>. The manifest records them per seed in <code>split_ids</code>.</p>
+<p>An unreachable row is a categorical row whose class has no row in its training fold. All rows of that class are in the same
+test fold, so no reader can predict that class for that row. <code>n_rows_unreachable</code> is the largest count over the seeds.
+<code>unreachable_classes</code> is a JSON list of the classes with an unreachable row in some seed. Two examples: a class that occurs
+in one group only, and a class whose groups all fall in one fold. A nuisance row with unreachable rows is <code>not_decidable</code>.
+For a continuous target, <code>n_rows_unreachable</code> is None.</p>
+<h2 id="readers">Readers</h2>
+<p>These rules describe readers in <code>run_benchmark</code>.</p>
+<p>The <code>knn</code> reader predicts from the k nearest neighbours in a representation.</p>
+<table>
+<thead>
+<tr>
+<th>Reader</th>
+<th>Categorical</th>
+<th>Continuous</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>baseline</code></td>
+<td>Most frequent class</td>
+<td>Mean</td>
+</tr>
+<tr>
+<td><code>knn</code></td>
+<td><code>KNeighborsClassifier(n_neighbors=15)</code></td>
+<td><code>KNeighborsRegressor(n_neighbors=15)</code></td>
+</tr>
+<tr>
+<td><code>linear</code></td>
+<td><code>LogisticRegression(max_iter=1000)</code></td>
+<td><code>Ridge(alpha=1.0)</code></td>
+</tr>
+</tbody>
+</table>
+<p>The <code>knn</code> and <code>linear</code> readers use <code>StandardScaler</code> followed by the model. Both are fitted on the train rows of each fold.
+For sparse input the scaler does not center: <code>with_mean=False</code>. The <code>baseline</code> reader has no scaler.</p>
+<p>For each seed, k is <code>min(15, smallest train-fold size - 1)</code>, shared by every fold. The row records k in <code>reader_params</code>; with
+several seeds it records the smallest k used. If k is below 1, the <code>knn</code> cells are <code>unavailable</code>. Sparse representations with
+more than 1,000 features make <code>knn</code> unavailable: the note says to "use a reduced representation". The <code>linear</code> reader accepts
+sparse input. No built-in reader densifies a sparse matrix.</p>
+<p>If a training fold has one class, every reader predicts that class for the fold. Other readers skip the fit; <code>knn</code> still
+computes neighbours for reuse by the null. The note counts these folds as <code>single_class_train_folds=N</code>. A linear fit that
+does not converge is counted as <code>convergence_warning_folds=N</code>. The <code>knn</code> reader computes neighbours with scikit-learn
+<code>NearestNeighbors</code> and votes. The vote equals <code>KNeighborsClassifier</code>; ties give the first class in sorted order.
+<code>reader_params</code> is a JSON object with sorted keys.</p>
+<p>Choose built-in readers with a sequence such as <code>readers=("knn",)</code>. To add a custom reader, use a mapping from names to
+factories; None selects a built-in. A factory is <code>factory(kind, seed)</code> and returns a new object with <code>fit(X, y)</code> and
+<code>predict(X)</code>. The kind is <code>"categorical"</code> or <code>"continuous"</code>; categorical readers receive integer class codes as y. A custom
+reader cannot use a built-in name, gets no scaler from the module, and is never primary. Its <code>reader_params</code> is <code>{"factory":
+"module.qualname"}</code>. For example, in the Python session from Quick start:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sklearn.ensemble</span><span class="w"> </span><span class="kn">import</span> <span class="n">RandomForestClassifier</span><span class="p">,</span> <span class="n">RandomForestRegressor</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">forest</span><span class="p">(</span><span class="n">kind</span><span class="p">,</span> <span class="n">seed</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">"categorical"</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">RandomForestClassifier</span><span class="p">(</span><span class="n">n_estimators</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">random_state</span><span class="o">=</span><span class="n">seed</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">RandomForestRegressor</span><span class="p">(</span><span class="n">n_estimators</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">random_state</span><span class="o">=</span><span class="n">seed</span><span class="p">)</span>
+
+<span class="n">forest_result</span> <span class="o">=</span> <span class="n">run_benchmark</span><span class="p">(</span>
+    <span class="n">representations</span><span class="o">=</span><span class="p">[</span><span class="n">Representation</span><span class="p">(</span><span class="s2">"data"</span><span class="p">,</span> <span class="n">X</span><span class="p">,</span> <span class="n">stage</span><span class="o">=</span><span class="s2">"pre"</span><span class="p">)],</span>
+    <span class="n">targets</span><span class="o">=</span><span class="p">[</span><span class="n">Target</span><span class="p">(</span><span class="s2">"cell_type"</span><span class="p">,</span> <span class="n">cell_type</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="s2">"categorical"</span><span class="p">,</span> <span class="n">groups</span><span class="o">=</span><span class="n">donor</span><span class="p">)],</span>
+    <span class="n">readers</span><span class="o">=</span><span class="p">{</span><span class="s2">"baseline"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">"knn"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">"forest"</span><span class="p">:</span> <span class="n">forest</span><span class="p">},</span>
+<span class="p">)</span>
+</code></pre></div>
+<h2 id="measures">Measures</h2>
+<p>The documented home is <code>manylatents.metrics.prediction</code>. It re-exports the code from
+<code>manylatents.benchmarking.measures</code> so that importing the benchmarking package loads no torch.
+<code>Measure</code> declares <code>name</code>, <code>level</code>, <code>kinds</code>, <code>higher_is_better</code>, <code>fn</code>, <code>chance</code>, <code>aggregate</code> and <code>missing_value</code>.
+The argument order is <code>(truth, prediction)</code> for an item and <code>(truths, predictions)</code> for a set.
+<code>chance</code>, when present, takes the truths.</p>
+<p>These four set measures are used by <code>run_benchmark</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Measure</th>
+<th>Meaning</th>
+<th>Kind</th>
+<th>Chance</th>
+<th>Primary</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>balanced_accuracy</code></td>
+<td>Mean recall over classes present in the truth.</td>
+<td>categorical</td>
+<td>1/K; K is the class count after rare-class removal.</td>
+<td>Yes, with <code>knn</code>.</td>
+</tr>
+<tr>
+<td><code>macro_f1</code></td>
+<td>Mean class F1 over classes present in the truth; class F1 is twice true positives divided by the sum of true and predicted counts.</td>
+<td>categorical</td>
+<td>None.</td>
+<td>No.</td>
+</tr>
+<tr>
+<td><code>spearman</code></td>
+<td>Correlation of ranks.</td>
+<td>continuous</td>
+<td>0.</td>
+<td>Yes, with <code>knn</code>.</td>
+</tr>
+<tr>
+<td><code>r2</code></td>
+<td>Coefficient of determination.</td>
+<td>continuous</td>
+<td>0; values can be negative and are not clipped.</td>
+<td>No.</td>
+</tr>
+</tbody>
+</table>
+<p>Each measure scores the pooled out-of-fold predictions once per seed. These predictions contain one prediction per row, from
+the reader of the fold that held it out. The measure scores all rows together. It is not a mean over folds, because a
+grouped test fold can lack classes. With several seeds, <code>value</code> is the mean over the seeds. A measure that cannot be computed
+gives <code>status = "unavailable"</code> and a reason in <code>note</code>, never a number. For example, <code>spearman</code> is undefined when the truth
+or the prediction is constant.</p>
+<p>The primary pair is fixed before the run for each target kind, and only the primary row gets a decision. Why <code>knn</code>: it reads
+the neighbourhoods of a representation, which is what a person sees in a map. Why <code>balanced_accuracy</code>: its chance level does
+not depend on the reader. Why <code>spearman</code>: a time can have any scale, and its chance level is 0. For a nuisance target,
+<code>higher_is_better</code> is false.</p>
+<p>The registry also supplies item measures:</p>
+<table>
+<thead>
+<tr>
+<th>Measure</th>
+<th>Kind</th>
+<th>Value</th>
+<th>Direction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>absolute_error</code></td>
+<td>continuous</td>
+<td>Absolute difference between truth and prediction.</td>
+<td>Lower is better.</td>
+</tr>
+<tr>
+<td><code>squared_error</code></td>
+<td>continuous</td>
+<td>Squared difference between truth and prediction.</td>
+<td>Lower is better.</td>
+</tr>
+<tr>
+<td><code>correct</code></td>
+<td>categorical</td>
+<td>1.0 for equal codes, otherwise 0.0.</td>
+<td>Higher is better.</td>
+</tr>
+</tbody>
+</table>
+<p>For <code>level="set"</code>, <code>aggregate</code> and <code>missing_value</code> must be None. For <code>level="item"</code>, <code>aggregate</code> must be <code>"mean"</code>.
+<code>get_measure(name)</code> returns a registered measure; <code>register_measure(measure)</code> adds a new name and refuses an existing
+name; <code>list_measures()</code> lists the names in sorted order. These names are available from the prediction-measures module.</p>
+<p>A set measure needs predictions for every scored item. Missing predictions give <code>status="unavailable"</code> and
+<code>note="no prediction for &lt;k&gt; items"</code>, with the count inserted. An item measure with <code>missing_value=None</code> uses only
+items whose status is <code>ok</code>; its note includes <code>items_missing=&lt;k&gt;</code>, counted over seeds. A numeric <code>missing_value</code>
+replaces non-ok item values during aggregation. Zero ok items give <code>MeasurementUnavailable("no scored items")</code>,
+even with a numeric replacement. This applies to the value, each resample and each permutation.</p>
+<p><code>SuccessRule(name, all_of, missing_value=0.0)</code> defines success from <code>(measure, operator, threshold)</code> triples.
+Operators are <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code> and <code>&gt;=</code>; thresholds must be finite. <code>ScoreTable.with_success(rule)</code> returns a new table
+with a higher-is-better item measure. All conditions must hold for 1.0; otherwise the value is 0.0.
+A missing or non-ok input makes the item missing. The default <code>missing_value = 0.0</code> counts it as failure in the mean,
+subject to the zero-ok-items rule. The resulting measure has <code>fn=None</code>, so its null follows the external-scorer rule.</p>
+<p>A lower-is-better measure is never a primary. <code>summarize</code> raises <code>ValueError</code> with this text, replacing <code>&lt;name&gt;</code>:</p>
+<div class="highlight"><pre><span></span><code>primary measure &lt;name&gt; is lower-is-better; v0.1 decides only on higher-is-better measures (use a success rule)
+</code></pre></div>
+<h2 id="the-score-table">The score table</h2>
+<p><code>score(task, split, predictions, measures)</code> returns a <code>ScoreTable</code>. <code>predictions</code> is a sequence of <code>Predictions</code>;
+<code>measures</code> contains registered names or <code>Measure</code> objects. Task and split identities must match.
+Model and measure names must be unique. Measures that do not support the task kind are skipped.</p>
+<p><code>SCORE_SCHEMA</code> is <code>manylatents.benchmarking/score@1</code>. <code>SCORE_FIELDS</code> has these fields in order:</p>
+<table>
+<thead>
+<tr>
+<th>Fields</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>task</code>, <code>split_id</code>, <code>seed</code>, <code>fold</code></td>
+<td>Task and assignment identity.</td>
+</tr>
+<tr>
+<td><code>model</code></td>
+<td>Producer name.</td>
+</tr>
+<tr>
+<td><code>item_id</code>, <code>group</code>, <code>stratum</code></td>
+<td>Item identity and optional labels.</td>
+</tr>
+<tr>
+<td><code>measure</code>, <code>level</code></td>
+<td>Measure name and <code>item</code> or <code>set</code>.</td>
+</tr>
+<tr>
+<td><code>value</code>, <code>status</code>, <code>note</code></td>
+<td>Value, availability and reason.</td>
+</tr>
+</tbody>
+</table>
+<p>Item measures have one row per scored item and seed. Set measures have one placeholder per seed, with no item,
+fold or value; statistics compute the value from predictions and truths. A successful placeholder has status <code>ok</code>.
+The table also keeps <code>tasks</code>, <code>splits</code>, <code>predictions</code>, <code>producers</code>, <code>measures</code> and <code>protocol_id</code>.
+<code>score()</code> leaves <code>producers</code> empty; <code>run_suite</code> attaches its live producers for refitting.</p>
+<p><code>protocol_id</code> is a 12-character hash of task identities, item ids, truths, groups, strata, split kinds, assignment
+hashes, training cutoffs and requested measure names. It excludes producers and statistics options.</p>
+<p><code>ScoreTable.write(folder)</code> makes the folder and writes four files:</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>scores.csv</code></td>
+<td>The score rows in <code>SCORE_FIELDS</code> order.</td>
+</tr>
+<tr>
+<td><code>predictions.csv</code></td>
+<td>Predictions, missing flags and assignment fields.</td>
+</tr>
+<tr>
+<td><code>tasks.json</code></td>
+<td>Schema, protocol, tasks with truths, splits, measure definitions and producer metadata.</td>
+</tr>
+<tr>
+<td><code>neighbors.npz</code></td>
+<td>Integer neighbour arrays needed to re-vote saved kNN predictions, without pickle.</td>
+</tr>
+</tbody>
+</table>
+<p>A written score table holds target values. Object truths and predictions are stored as strings.
+<code>ScoreTable.read(folder)</code> checks the schema, protocol and assignment hashes and restores predictions and neighbours.
+It returns no live producers. Non-external measures must be registered with matching definitions before reading.
+Unlike the three summary files from <code>result.write</code>, the score files contain truths. When a result has an attached
+score table, <code>result.write</code> also writes these files under <code>scores/</code>.</p>
+<h2 id="the-reference-table-format">The reference table format</h2>
+<p><code>TableSource(kinds, scores_path=None, external_measures=(), name="table")</code> reads one CSV.
+Arguments after <code>kinds</code> are keyword-only. <code>kinds</code> maps every task name in the file to <code>categorical</code>, <code>continuous</code>
+or <code>object</code>; kinds are not inferred. All seven columns below are required:</p>
+<div class="highlight"><pre><span></span><code>task,item_id,truth,model,prediction,group,stratum
+task1,item01,A,model1,A,,
+task1,item02,B,model1,A,,
+task1,item03,A,model1,A,,
+task1,item04,B,model1,B,,
+</code></pre></div>
+<p>Task names and item ids must be non-empty. Repeated items must have identical truth, group and stratum values.
+An empty model adds truth without a prediction. An empty prediction is missing. A <code>(task, item_id, model)</code> prediction
+must be unique. Group and stratum columns may be entirely empty per task; if any item has a label, every item must.
+Rows load in sorted task, item and model order. Object truth and prediction can be paths; no structure file is opened.
+The source creates external splits and one <code>GivenPredictions</code> producer per model. A model that is in several
+tasks is one producer, and its predictions stay with their task. For a task without that model, every
+prediction is missing.</p>
+<p>The optional external scores CSV has these six required columns:</p>
+<div class="highlight"><pre><span></span><code>task,item_id,model,measure,value,status
+task1,item01,model1,quality,0.9,ok
+task1,item02,model1,quality,0.4,ok
+task1,item03,model1,quality,,failed
+task1,item04,model1,quality,0.8,ok
+</code></pre></div>
+<p><code>ExternalMeasure("quality", higher_is_better=True, missing_value=None)</code> declares an external item measure.
+It has <code>fn=None</code>, supports all task kinds and aggregates by mean.
+<code>ExternalScores.read(source, task=task, split=split, measures=measures)</code> accepts a CSV path or DataFrame.
+It ignores rows for other tasks. Unknown item ids, unknown measures and duplicate item/model/measure rows are refused.
+Model and status must be non-empty. Status <code>ok</code> requires a finite value; any other status requires an empty value.
+An optional <code>note</code> is retained for non-ok rows; otherwise the note is <code>external status &lt;status&gt;</code>.
+Missing entries become <code>status="missing"</code> with <code>note="no value in the external table"</code>.</p>
+<p>To load both files, pass <code>scores_path</code> and non-empty <code>external_measures</code> together to <code>TableSource</code>.
+Its <code>load(path)</code> returns <code>LoadedBenchmark</code>; the external table is in <code>external</code>.</p>
+<h2 id="statistics">Statistics</h2>
+<p><code>summarize</code> turns a score table into a <code>BenchmarkResult</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="n">summarize</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">primary</span><span class="p">,</span> <span class="n">n_boot</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span> <span class="n">n_permutations</span><span class="o">=</span><span class="mi">99</span><span class="p">,</span> <span class="n">alpha</span><span class="o">=</span><span class="mf">0.05</span><span class="p">,</span> <span class="n">margin</span><span class="o">=</span><span class="mf">0.05</span><span class="p">,</span>
+          <span class="n">by_stratum</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+          <span class="n">comparisons</span><span class="o">=</span><span class="p">(</span><span class="s2">"post_minus_pre"</span><span class="p">,</span> <span class="s2">"model_minus_baseline"</span><span class="p">,</span> <span class="s2">"model_minus_model"</span><span class="p">),</span>
+          <span class="n">baseline</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><code>Primary(measure, reader=None, producers=None)</code> selects the primary. <code>measure</code> is a name or a mapping from task kind
+to name. Select a reader or a tuple of producer names, never both. With neither, every producer is selected.
+Only <code>stratum="all"</code> can be primary. <code>by_stratum=True</code> also reports each supplied stratum in sorted label order.
+A stratum with fewer than 10 scored items is unavailable, with note <code>fewer than 10 items in the stratum (N)</code>.</p>
+<p>The bootstrap resamples the whole task's scored items. Each stratum uses only its items from that same draw, retaining
+repetitions. It does not get a separate bootstrap. An empty stratum in any draw makes its interval unavailable.
+For holdout and external splits, bootstrap indices refer to scored items, not the full task.
+Group codes are re-encoded to 0 through G-1 in that space. <code>n_groups</code> and chance use the scored items.
+The refit permutation plan uses all kept rows, including holdout train rows, then selects the scored positions.
+The fixed-predictions permutation plan uses scored items only. Object truths have no permutation plan in v0.1.</p>
+<table>
+<thead>
+<tr>
+<th><code>null_kind</code></th>
+<th>Procedure</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>refit</code></td>
+<td>Refit a live producer on permuted truths, or re-vote saved kNN neighbours.</td>
+</tr>
+<tr>
+<td><code>fixed_predictions</code></td>
+<td>Keep predictions fixed, permute truths and recompute the measure.</td>
+</tr>
+<tr>
+<td>None</td>
+<td>Non-primary rows, or item measures with <code>fn=None</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Given predictions and loaded probes use <code>fixed_predictions</code>. A saved table retains the kNN refit null.
+Without a live producer, a non-kNN reader uses <code>fixed_predictions</code>.
+External item values cannot be recomputed on permuted truths. With permutations enabled, their note is
+<code>null unavailable: item values come from an external scorer</code>. Their primary is <code>not_decidable</code> unless the descriptive
+rule applies first. Their comparisons still report paired intervals. With permutations off, the note is <code>null_off</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Comparison</th>
+<th>Pairing and skip rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>post_minus_pre</code></td>
+<td>Each post reader cell minus each pre cell with the same task, reader and measure; skip absent cells.</td>
+</tr>
+<tr>
+<td><code>reader_minus_baseline</code></td>
+<td>Other readers minus <code>baseline</code> on the same representation, task and measure; skip if absent.</td>
+</tr>
+<tr>
+<td><code>model_minus_baseline</code></td>
+<td>Producers minus the producer named by <code>baseline</code>, for matching task, measure and stratum.</td>
+</tr>
+<tr>
+<td><code>model_minus_model</code></td>
+<td>Each pair in producer order, for matching task, measure and stratum; stages must match.</td>
+</tr>
+</tbody>
+</table>
+<p>Two reader producers in <code>model_minus_model</code> must also have the same reader. Missing partner rows are skipped.
+Unavailable partner rows produce an unavailable comparison. The two reader comparison kinds use <code>stratum="all"</code>;
+the two model comparison kinds also pair matching strata.
+<code>summarize</code> skips <code>model_minus_baseline</code> with <code>baseline=None</code> only for its exact default comparison tuple.
+An explicit nondefault request containing it raises <code>ValueError("model_minus_baseline needs a baseline")</code>.
+An unknown baseline name is refused. <code>run_benchmark</code> defaults to <code>post_minus_pre</code> and <code>reader_minus_baseline</code>;
+it accepts <code>model_minus_model</code> too, but not <code>model_minus_baseline</code>.</p>
+<p><code>merge_scores({label: table, ...})</code> merges jobs in mapping order. It checks task names first, then <code>split_id</code>, then
+<code>protocol_id</code>, and refuses differences. It prefixes post producer and representation names with <code>&lt;label&gt;:</code>.
+Other producers, including shared pre producers, are kept once only if predictions and saved neighbours agree.
+Different shared predictions and name collisions are refused. The merged table has no live producers.
+<code>summarize</code> also refuses prediction split ids that differ from their task's split and multiple protocol ids.</p>
+<h2 id="suites">Suites</h2>
+<p><code>Suite</code> fixes the run definition:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>Suite name.</td>
+</tr>
+<tr>
+<td><code>tasks</code></td>
+<td>Tasks with unique names.</td>
+</tr>
+<tr>
+<td><code>producers</code></td>
+<td>Producers with unique names, in execution order.</td>
+</tr>
+<tr>
+<td><code>measures</code></td>
+<td>Registered names or <code>Measure</code> objects, with unique names.</td>
+</tr>
+<tr>
+<td><code>primary</code></td>
+<td>A <code>Primary</code> selection.</td>
+</tr>
+<tr>
+<td><code>splits</code></td>
+<td>None, one shared specification, or specifications keyed by task name.</td>
+</tr>
+<tr>
+<td><code>options</code></td>
+<td>Statistics options, default empty.</td>
+</tr>
+</tbody>
+</table>
+<p>Split specifications use <code>kind="kfold"</code>, <code>"holdout"</code> or <code>"external"</code>.
+The default is kfold with 5 folds and seed 0. Holdout needs <code>test_items</code>; external accepts <code>training_cutoff</code>.
+Grouped fold kinds are chosen by <code>make_splits</code>, not supplied as suite specification kinds.
+Options are <code>n_boot</code>, <code>n_permutations</code>, <code>alpha</code>, <code>margin</code>, <code>by_stratum</code>, <code>comparisons</code> and <code>baseline</code>.
+Unknown options and lower-is-better primaries are refused.</p>
+<p><code>digest()</code> hashes the name, tasks, producer names and fingerprints, measure names, primary, split specifications and
+options. It is a 12-character digest of the full suite definition. Measure callables themselves are not hashed.
+<code>protocol_digest()</code> hashes tasks, generated splits and measure names, excluding producers and statistics options.</p>
+<p><code>run_suite(suite, external=None)</code> produces predictions, scores them and calls <code>summarize</code>; <code>external</code> is keyword-only.
+It can add an external score table, or use one without producers. External task names and split ids must match the suite;
+combining tables also applies the protocol and duplicate checks of <code>ScoreTable.concat</code>.
+The result retains its score table and adds <code>manifest["suite"] = {"name": suite.name, "digest": suite.digest()}</code>.</p>
+<h2 id="trained-and-pretrained-models">Trained and pretrained models</h2>
+<p><code>fit_scope</code> records where the representation was fitted. The caller supplies it; it does not change training.</p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th><code>post</code></th>
+<th><code>pre</code></th>
+<th>Declared <code>fit_scope</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A <code>LatentModule</code> fitted on all rows</td>
+<td>Its output.</td>
+<td>Numeric <code>dataset.data</code>.</td>
+<td><code>all_rows</code></td>
+</tr>
+<tr>
+<td>A Lightning model trained on the train split</td>
+<td><code>encode()</code> of test rows.</td>
+<td>Numeric data of those same rows.</td>
+<td><code>train_rows</code></td>
+</tr>
+<tr>
+<td>A pretrained encoder</td>
+<td>Its embeddings, with one representation per layer.</td>
+<td>A named numeric baseline, or none.</td>
+<td><code>external</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>evaluate()</code> defaults to <code>fit_scope="unknown"</code>; it does not infer the values in the table.
+Automatic pre data must be a two-dimensional NumPy array of bool, integer or real floating values, or a sparse matrix.
+Tensors are converted first. Sequences or strings give post only. A named pre mapping replaces automatic pre data.
+A mapping of layer names to arrays as <code>embeddings</code> creates one post representation per layer.</p>
+<p>Set <code>benchmark={"fit_scope": "external", "training_cutoff": "2024-01"}</code> to record a cutoff on post representations.
+For a primary with external fit scope and no cutoff in either prediction metadata or the split, the note is:</p>
+<div class="highlight"><pre><span></span><code>external model without a training cutoff: it may have seen the evaluated items
+</code></pre></div>
+<h2 id="saved-probes">Saved probes</h2>
+<p><code>fit_linear_probe(representation, task, split, seed=None, fold=0)</code> fits on the selected train items only.
+<code>seed</code> and <code>fold</code> are keyword-only; None selects the first split seed. External splits and object tasks are refused.
+The result is a <code>LinearProbe</code>. <code>LinearProbe.save(path)</code> writes <code>&lt;path&gt;.npz</code> and <code>&lt;path&gt;.json</code>, with no pickle.
+The archive contains <code>scale</code>, <code>coef</code>, <code>intercept</code> and, when centering, <code>mean</code>.</p>
+<table>
+<thead>
+<tr>
+<th>JSON fields</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>format</code>, <code>module_version</code></td>
+<td><code>manylatents.benchmarking/probe@1</code> and the module version.</td>
+</tr>
+<tr>
+<td><code>task</code>, <code>split_id</code>, <code>seed</code>, <code>fold</code></td>
+<td>Training task and assignment.</td>
+</tr>
+<tr>
+<td><code>fingerprint</code>, <code>content_hash</code>, <code>dim</code></td>
+<td>Representation structure hash, content hash and feature count.</td>
+</tr>
+<tr>
+<td><code>model</code>, <code>layer</code>, <code>pooling</code></td>
+<td>Values from representation metadata, or None.</td>
+</tr>
+<tr>
+<td><code>measures</code></td>
+<td>The built-in set-measure names for the task kind.</td>
+</tr>
+<tr>
+<td><code>kind</code>, <code>with_mean</code>, <code>classes</code></td>
+<td>Prediction kind, centering flag and class labels, or None for continuous truth.</td>
+</tr>
+</tbody>
+</table>
+<p><code>LinearProbe.load(path)</code> reads the archive with <code>allow_pickle=False</code>.
+<code>LoadedProbe(path, representation, name=None)</code> applies it as a producer; <code>name</code> is keyword-only.
+It requires an external split, aligned rows and the saved task kind. Its null is <code>fixed_predictions</code>.
+The constructor checks dimension. For a representation named <code>new</code> with 4 columns and a probe fitted on 5, it raises:</p>
+<div class="highlight"><pre><span></span><code>representation 'new' has dim 4; the probe was fitted on dim 5
+</code></pre></div>
+<p><code>save_knn_reference(path, representation=representation, split=split, seed=0, fold=0, n_neighbors=15)</code> writes one
+JSON file at exactly <code>path</code>. <code>seed</code> is required; all arguments after <code>path</code> are keyword-only.
+Its fields are <code>format</code>, <code>task</code>, <code>fingerprint</code>, <code>content_hash</code>, <code>dim</code>, <code>split_id</code>, <code>seed</code>, <code>fold</code>, <code>train_items</code> and
+<code>n_neighbors</code>. The format is <code>manylatents.benchmarking/knn_reference@1</code>. It stores no feature or target values.
+There is no kNN probe loader in v0.1.</p>
+<h2 id="intervals-and-comparisons">Intervals and comparisons</h2>
+<p>These rules describe the reader composition in <code>run_benchmark</code>.</p>
+<p>A bootstrap estimates an interval by repeatedly sampling the observed units with replacement. One bootstrap per target draws
+<code>n_boot</code> resamples from the first seed and the target name. Every cell of the target uses these resamples, so differences
+between cells are paired. With groups, a resample draws whole groups and takes all their rows. Without groups, it draws rows.</p>
+<p>For each resample, the measure scores the resampled rows of the pooled out-of-fold predictions. The statistic is the mean of
+these measures over seeds. Readers are not refitted, so the interval holds them fixed and leaves out training variance.
+<code>ci_low</code> and <code>ci_high</code> are the 2.5th and 97.5th percentiles of the resamples. <code>se</code> is their standard deviation with <code>ddof=1</code>,
+which uses the sample count minus one as divisor.</p>
+<p><code>interval_note</code> joins applicable notes with <code>;</code> in this order:</p>
+<table>
+<thead>
+<tr>
+<th>Note</th>
+<th>Condition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>few_groups</code></td>
+<td>Fewer than 10 groups.</td>
+</tr>
+<tr>
+<td><code>few_resamples</code></td>
+<td><code>0 &lt; n_boot &lt; 200</code>.</td>
+</tr>
+<tr>
+<td><code>interval_off</code></td>
+<td><code>n_boot = 0</code>.</td>
+</tr>
+<tr>
+<td><code>unavailable: &lt;reason&gt;</code></td>
+<td>A resample cannot be measured.</td>
+</tr>
+</tbody>
+</table>
+<p>Every resample must succeed. If one fails, <code>ci_low</code>, <code>ci_high</code> and <code>se</code> are None. For example, a continuous target constant
+within each group usually has no interval with 5 groups or fewer. A resample that draws the same group every time has
+constant truth. The note then includes "spearman is undefined when the truth or the prediction is constant". The primary row
+is <code>not_decidable</code>, even if the null can be computed. Four groups with distinct target values have 24 arrangements, giving an
+exact null with 23 scored permutations.</p>
+<p>Each comparison has <code>difference = value_a - value_b</code>. Its paired interval uses percentiles of resample a minus resample b.</p>
+<table>
+<thead>
+<tr>
+<th>Comparison</th>
+<th>Rows compared</th>
+<th>Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>post_minus_pre</code></td>
+<td>Each <code>post</code> minus each <code>pre</code>, per target, reader and measure.</td>
+<td>At least one representation of each stage.</td>
+</tr>
+<tr>
+<td><code>reader_minus_baseline</code></td>
+<td>Each other reader minus <code>baseline</code>, per representation, target and measure.</td>
+<td><code>baseline</code> among the readers.</td>
+</tr>
+</tbody>
+</table>
+<p>Read <code>post_minus_pre</code> as what a <code>knn</code> or <code>linear</code> reader can still get from the embedding compared with the data. It does not
+measure "what the embedding kept". For a nuisance target, a negative difference is the good direction: <code>higher_is_better</code> is
+false. In Quick start, <code>knn</code> with <code>balanced_accuracy</code> for <code>cell_type</code> gives −0.180 and interval [−0.210, −0.149].</p>
+<p><code>reader_minus_baseline</code> is biased in favour of the reader. In v0.1 the <code>baseline</code> reader is fitted on the train rows of
+each fold, as the other readers are. Its prediction is the most frequent class or the mean of those train rows. When a test
+fold holds more rows of a class or higher values, its train rows hold fewer, so the prediction moves opposite to the
+held-out truth. On data without signal, <code>baseline</code> is therefore below chance: <code>spearman</code> below 0 and <code>balanced_accuracy</code>
+below 1/K. A reader then shows a gain over <code>baseline</code> on pure noise. The bias is largest with groups and a target that is
+constant within groups. For example, with 12 groups in two classes and noise data, the <code>baseline</code> balanced accuracy is about
+0.3, not 0.5. With 400 rows, a continuous target and no groups, the <code>baseline</code> spearman is about −0.09. Do not read
+<code>reader_minus_baseline</code> as a test against no signal. The decision of a primary row uses the null, not <code>baseline</code>, so the
+bias does not change it.</p>
+<p><code>cell_id</code> is the first 12 hex digits of the SHA-256 of the representation, target, reader and measure names. A comparison identifies
+its rows with <code>cell_id_a</code> and <code>cell_id_b</code>. Its <code>pair_id</code> hashes the comparison kind and those two cell ids. <code>descriptive_a</code>
+and <code>descriptive_b</code> flag rows whose pipeline saw the target or whose target is derived. A difference against a descriptive
+row is not a fair difference, such as a supervised embedding against the data. A comparison is <code>ok</code> only when both rows are
+<code>ok</code>. Otherwise <code>note</code> says which side is unavailable and why. In the Python session from Quick start, read the primary
+comparisons with:</p>
+<div class="highlight"><pre><span></span><code><span class="n">comparisons</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">comparisons</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">comparisons</span><span class="p">[</span>
+    <span class="p">(</span><span class="n">comparisons</span><span class="p">[</span><span class="s2">"comparison"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"post_minus_pre"</span><span class="p">)</span> <span class="o">&amp;</span> <span class="n">comparisons</span><span class="p">[</span><span class="s2">"primary"</span><span class="p">]</span>
+<span class="p">])</span>
+</code></pre></div>
+<h2 id="the-null-and-the-decision">The null and the decision</h2>
+<p>The reader procedure below is the default used by <code>run_benchmark</code>.</p>
+<p>The null is measured only for the primary row of each representation and target. It uses <code>n_permutations</code> permutations, with
+default 99; 0 gives <code>null_note = "null_off"</code>. The <code>knn</code> neighbours of each fold do not depend on labels. Each permutation
+re-votes fixed neighbours with permuted labels and scores against those labels. This equals a refit and costs one vote, not
+one fit per fold. One permutation plan is drawn per target from the first seed and the target name. Every representation
+shares it.</p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th><code>null_unit</code></th>
+<th>What is permuted</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No groups</td>
+<td><code>rows</code></td>
+<td>Values over the rows.</td>
+</tr>
+<tr>
+<td>Groups, target constant within every group</td>
+<td><code>groups</code></td>
+<td>Group values over the groups.</td>
+</tr>
+<tr>
+<td>Groups, target not constant within some group</td>
+<td><code>within_groups</code></td>
+<td>Values within each group.</td>
+</tr>
+</tbody>
+</table>
+<p>With the <code>groups</code> unit and unequal group sizes, a permutation changes the class counts by rows. This is acceptable for <code>balanced_accuracy</code>
+and gives <code>null_note = "group_sizes_unequal"</code>. A <code>within_groups</code> null tests only the association inside each group. It keeps
+the link between group and target, so <code>null_mean</code> can rise toward <code>value</code>. The nuisance rule below accounts for this. A
+signal target mostly constant within groups can give <code>not_above_null</code> even with strong signal. That direction is
+conservative.</p>
+<p>When the distinct arrangement count is at most <code>n_permutations</code>, the plan is exact: <code>exact = true</code>. Every arrangement other
+than the observed one is scored once. The row's <code>n_permutations</code> is the arrangement count minus 1. Otherwise the plan draws
+<code>n_permutations</code> random arrangements and records <code>exact = false</code>. One arrangement gives no null: <code>null_note = "null
+unavailable: the target has only one arrangement"</code>.</p>
+<p>The one-sided p-value is <code>p = (b + 1) / (m + 1)</code>. Here m is the number of scored permutations; b counts statistics at least
+as large as the observed value. Ties within <code>1e-12</code> count. <code>null_mean</code> is the null mean; <code>null_sd</code> is its standard deviation
+with <code>ddof=1</code>. For one scored permutation, <code>null_sd</code> is None. <code>null_quantile</code> is the 95th percentile for both roles.</p>
+<p><code>min_attainable_p</code> is <code>1 / (m + 1)</code> for a random plan. For an exact plan, it is the share of all arrangements that tie the
+best statistic within <code>1e-12</code>. This includes the observed arrangement and can exceed <code>1 / (m + 1)</code>. For example, six groups
+in two classes of three have 20 arrangements. Balanced accuracy does not change when class labels are swapped, so the best
+arrangement ties its swap. Thus <code>min_attainable_p = 2/20 = 0.1</code>, giving <code>not_decidable</code> at <code>alpha = 0.05</code>.</p>
+<p>The first applicable rule determines the decision:</p>
+<table>
+<thead>
+<tr>
+<th>Order</th>
+<th>Rule</th>
+<th>Decision</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Row is not primary.</td>
+<td><code>reported</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td>The pipeline of the representation saw the target, or the target is <code>derived</code>.</td>
+<td><code>descriptive</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Row is unavailable, or lacks <code>p_value</code>, <code>min_attainable_p</code>, <code>ci_high</code> or <code>null_mean</code>. This includes an off or unavailable null or interval.</td>
+<td><code>not_decidable</code></td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>min_attainable_p &gt; alpha</code>.</td>
+<td><code>not_decidable</code></td>
+</tr>
+<tr>
+<td>5</td>
+<td>Nuisance and <code>n_rows_unreachable &gt; 0</code>.</td>
+<td><code>not_decidable</code></td>
+</tr>
+<tr>
+<td>6</td>
+<td>Nuisance and either <code>few_groups</code> or <code>few_resamples</code>.</td>
+<td><code>not_decidable</code></td>
+</tr>
+<tr>
+<td>7</td>
+<td>Signal.</td>
+<td><code>above_null</code> if p ≤ <code>alpha</code>, otherwise <code>not_above_null</code>.</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Nuisance.</td>
+<td><code>below_margin</code> if <code>ci_high - min(null_mean, chance) &lt; margin</code>, otherwise <code>not_below_margin</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>A signal row keeps rule 7 with unreachable rows, few groups or few resamples. Its decision uses the p-value and only loses
+power with unreachable rows. It still needs an interval under rule 3.</p>
+<p>The nuisance bound is always <code>ci_high</code>, the 97.5th percentile: a one-sided 97.5% upper bound. Changing <code>alpha</code> affects a
+nuisance decision only through rule 4. The no-signal level is <code>min(null_mean, chance)</code>, or <code>null_mean</code> if chance is None. The
+lower value is the stricter reference. Chance holds the reference down when a <code>within_groups</code> null raises <code>null_mean</code> toward
+<code>value</code>. A grouped null below chance is used as it is.</p>
+<p>Rules 5 and 6 prevent a nuisance target from passing because the data set is small. An unreachable class cannot be predicted
+in the observed value or any group permutation. Then value and <code>null_mean</code> fall together, which could make the margin pass by
+construction. With fewer than 10 groups or 200 resamples, the upper bound is too low too often.</p>
+<p><code>alpha</code>, default 0.05, is the one-sided level of the signal test. <code>margin</code>, default 0.05, is in the units of the measure: a
+batch reader may be at most 5 points of balanced accuracy above its no-signal level. The nuisance rule requires <code>ci_high</code>
+to be less than <code>margin</code> above the no-signal level (a strict inequality). Every primary row records both arguments.</p>
+<h2 id="wiring">Wiring</h2>
+<h3 id="evaluate-with-targets">evaluate() with targets</h3>
+<p>Continue the Quick start session:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">types</span><span class="w"> </span><span class="kn">import</span> <span class="n">SimpleNamespace</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">manylatents.evaluate</span><span class="w"> </span><span class="kn">import</span> <span class="n">evaluate</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">manylatents.benchmarking</span><span class="w"> </span><span class="kn">import</span> <span class="n">Target</span>
+<span class="n">dataset</span> <span class="o">=</span> <span class="n">SimpleNamespace</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">X</span><span class="p">)</span>
+<span class="n">target</span> <span class="o">=</span> <span class="n">Target</span><span class="p">(</span><span class="s2">"cell_type"</span><span class="p">,</span> <span class="n">cell_type</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="s2">"categorical"</span><span class="p">,</span> <span class="n">groups</span><span class="o">=</span><span class="n">donor</span><span class="p">)</span>
+<span class="n">scores</span> <span class="o">=</span> <span class="n">evaluate</span><span class="p">(</span>
+    <span class="n">embedding</span><span class="p">,</span> <span class="n">dataset</span><span class="o">=</span><span class="n">dataset</span><span class="p">,</span> <span class="n">metrics</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">targets</span><span class="o">=</span><span class="n">target</span><span class="p">,</span>
+    <span class="n">benchmark</span><span class="o">=</span><span class="p">{</span><span class="s2">"folds"</span><span class="p">:</span> <span class="mi">5</span><span class="p">,</span> <span class="s2">"n_boot"</span><span class="p">:</span> <span class="mi">100</span><span class="p">,</span> <span class="s2">"n_permutations"</span><span class="p">:</span> <span class="mi">19</span><span class="p">},</span>
+<span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">scores</span><span class="p">[</span><span class="s2">"benchmark"</span><span class="p">]</span>
+</code></pre></div>
+<ul>
+<li>The benchmark receives the embedding first as <code>"embedding"</code> with stage <code>"post"</code>.
+  If <code>dataset.data</code> is a numeric matrix, it follows as <code>"data"</code> with stage <code>"pre"</code>.</li>
+<li><code>targets</code> accepts one <code>Target</code>, a list or tuple of <code>Target</code> objects in order,
+  or a list or tuple that also contains target specifications as mappings, or exactly <code>"labels"</code>.
+  The latter reads <code>dataset.get_labels()</code> and creates a
+  categorical signal target named <code>"labels"</code>. Missing labels raise <code>ValueError</code>.
+  Tensor labels and data are detached and converted to NumPy.</li>
+<li><code>benchmark</code> accepts <code>None</code> or a mapping with only <code>readers</code>, <code>folds</code>, <code>seeds</code>,
+  <code>n_boot</code>, <code>n_permutations</code>, <code>alpha</code>, <code>margin</code>, <code>max_rows</code>, <code>pre</code>, <code>fit_scope</code> and <code>training_cutoff</code>. Only supplied
+  run options are passed to <code>run_benchmark</code>; omitted keys use its defaults.
+  The last three keys control representations. Unknown keys
+  raise <code>ValueError</code>. A benchmark mapping, even an empty one, requires targets.</li>
+<li>The metric dictionary gains only <code>"benchmark"</code>, containing the <code>BenchmarkResult</code>.
+  With <code>metrics=None</code> or <code>[]</code>, this is the only key. Neither parameter reaches metrics.
+  Without either parameter, metric behavior and return values are unchanged.</li>
+<li>Sampling after fitting aligns embeddings and data. Labels come from the original
+  dataset; full-length target values and groups use the same sampled indices.
+  This also applies with <code>metrics=None</code>. Invalid target types or row counts raise
+  before <code>run_benchmark</code> is called.</li>
+</ul>
+<p>A target specification has these keys:</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>from</code></td>
+<td>Required: <code>labels</code>, <code>attr:&lt;name&gt;</code> or <code>metadata.&lt;column&gt;</code>.</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>Optional; defaults to <code>labels</code>, the attribute name or the column name.</td>
+</tr>
+<tr>
+<td><code>kind</code></td>
+<td>Required, as for <code>Target</code>.</td>
+</tr>
+<tr>
+<td><code>role</code>, <code>source</code></td>
+<td>As for <code>Target</code>, default <code>signal</code> and <code>provided</code>.</td>
+</tr>
+<tr>
+<td><code>groups</code></td>
+<td>Optional source string in the same forms as <code>from</code>.</td>
+</tr>
+</tbody>
+</table>
+<p><code>labels</code> calls <code>dataset.get_labels()</code>. <code>attr:&lt;name&gt;</code> reads an attribute.
+<code>metadata.&lt;column&gt;</code> requires <code>dataset.metadata</code> to be a pandas DataFrame. Missing sources raise <code>ValueError</code> naming the
+source. Tensors and pandas objects become NumPy arrays. Values are read before sampling.
+Unknown specification keys are refused. A specification must be inside a list or tuple, not passed alone.</p>
+<p><code>pre=None</code> uses numeric dataset data, <code>pre=False</code> omits it, and a mapping supplies named pre arrays instead.
+<code>fit_scope</code> sets every post representation's fit scope. <code>training_cutoff</code> goes in their metadata.
+A non-empty mapping as <code>embeddings</code> requires targets and <code>metrics=None</code>.
+When <code>pre=None</code> takes the dataset data, the layer name <code>"data"</code> is reserved and raises <code>ValueError</code>.
+A mapping refuses <code>metrics=[]</code> and any non-None <code>sampling</code>, including an empty mapping.
+With two or more layers, <code>evaluate()</code> adds <code>model_minus_model</code> to the two reader comparison kinds.
+<code>comparisons</code> is not an accepted <code>benchmark</code> mapping key.</p>
+<h3 id="python-and-command-line-runs">Python and command-line runs</h3>
+<p><code>api.run(targets=..., benchmark=...)</code> forwards both arguments to <code>run_experiment</code>, never to the algorithm.
+<code>benchmark</code> is a mapping, not a config-group name. A <code>DictConfig</code> becomes a plain container.
+<code>run_experiment</code> removes the benchmark from metric scores and stores it at <code>results["benchmark"]</code>.
+With no metrics, <code>results["scores"]</code> remains empty. In split mode, evaluation uses the test dataset.</p>
+<p>On the laptop, from the repository root, select the config group with:</p>
+<div class="highlight"><pre><span></span><code>.venv/bin/python<span class="w"> </span>-m<span class="w"> </span>manylatents.main<span class="w"> </span><span class="nv">benchmark</span><span class="o">=</span>default
+</code></pre></div>
+<p><code>manylatents/configs/benchmark/default.yaml</code> has this node shape:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">targets</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">from</span><span class="p">:</span><span class="w"> </span><span class="nv">labels</span><span class="p p-Indicator">,</span><span class="nt"> kind</span><span class="p">:</span><span class="w"> </span><span class="nv">categorical</span><span class="p p-Indicator">,</span><span class="nt"> role</span><span class="p">:</span><span class="w"> </span><span class="nv">signal</span><span class="p p-Indicator">}</span>
+<span class="nt">options</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">folds</span><span class="p">:</span><span class="w"> </span><span class="nv">5</span><span class="p p-Indicator">,</span><span class="nt"> n_permutations</span><span class="p">:</span><span class="w"> </span><span class="nv">99</span><span class="p p-Indicator">}</span>
+</code></pre></div>
+<p><code>_instantiate_benchmark</code> requires a non-empty <code>targets</code> list and a dictionary for <code>options</code>.
+Missing or None options become an empty dictionary. Only <code>targets</code> and <code>options</code> are accepted at this level.
+Groups belong in each target specification. With no benchmark node, both arguments are None.
+A benchmark mapping without targets is refused, even if the mapping is empty.</p>
+<h3 id="multiple-jobs">Multiple jobs</h3>
+<p>The score-table pattern is to write each job's table under <code>benchmark/scores/</code>, read the tables, call <code>merge_scores</code>,
+and then call <code>summarize</code> with the same primary and statistics options. For example, in a Python session on the laptop,
+with score tables already written by two jobs:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">manylatents.benchmarking</span><span class="w"> </span><span class="kn">import</span> <span class="n">ScoreTable</span><span class="p">,</span> <span class="n">Primary</span><span class="p">,</span> <span class="n">merge_scores</span><span class="p">,</span> <span class="n">summarize</span>
+
+<span class="n">table</span> <span class="o">=</span> <span class="n">merge_scores</span><span class="p">({</span>
+    <span class="s2">"job1"</span><span class="p">:</span> <span class="n">ScoreTable</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="s2">"job1/benchmark/scores"</span><span class="p">),</span>
+    <span class="s2">"job2"</span><span class="p">:</span> <span class="n">ScoreTable</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="s2">"job2/benchmark/scores"</span><span class="p">),</span>
+<span class="p">})</span>
+<span class="n">merged</span> <span class="o">=</span> <span class="n">summarize</span><span class="p">(</span>
+    <span class="n">table</span><span class="p">,</span> <span class="n">primary</span><span class="o">=</span><span class="n">Primary</span><span class="p">({</span><span class="s2">"categorical"</span><span class="p">:</span> <span class="s2">"balanced_accuracy"</span><span class="p">,</span> <span class="s2">"continuous"</span><span class="p">:</span> <span class="s2">"spearman"</span><span class="p">},</span> <span class="n">reader</span><span class="o">=</span><span class="s2">"knn"</span><span class="p">),</span>
+    <span class="n">comparisons</span><span class="o">=</span><span class="p">(</span><span class="s2">"post_minus_pre"</span><span class="p">,</span> <span class="s2">"reader_minus_baseline"</span><span class="p">),</span>
+<span class="p">)</span>
+</code></pre></div>
+<p><code>main</code> calls <code>result["benchmark"].write(&lt;Hydra output directory&gt;/"benchmark")</code> when Hydra has a runtime output
+directory. Without initialized Hydra, it skips writing. <code>BenchmarkResult.write</code> writes <code>scores/</code> only when <code>scores</code>
+is attached. <code>summarize</code> and <code>run_suite</code> attach it; the current <code>run_benchmark</code> return leaves <code>scores=None</code>.
+Thus <code>evaluate</code>, <code>api.run</code> and <code>main</code> currently return the summary without a score table, and <code>main</code> writes only the
+three summary files. For mergeable jobs, compose the layers or use <code>run_suite</code>, then call
+<code>result.scores.write(job_folder / "benchmark" / "scores")</code> or <code>result.write(job_folder / "benchmark")</code>.
+The automatic score-table handoff from <code>run_benchmark</code> is not implemented on this branch.</p>
+<p>Different task names, split ids, protocols, conflicting shared predictions and renamed model collisions are refused
+by <code>merge_scores</code>, in the order described under Statistics. A producer difference alone is allowed.</p>
+<h2 id="the-result">The result</h2>
+<p><code>run_benchmark</code> returns a <code>BenchmarkResult</code> containing rows, comparisons and a manifest. A schema names the versioned
+structure of one of these outputs.</p>
+<table>
+<thead>
+<tr>
+<th>Attribute</th>
+<th>Type</th>
+<th>Schema</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>rows</code></td>
+<td>List of dicts</td>
+<td><code>manylatents.benchmarking/row@1</code></td>
+</tr>
+<tr>
+<td><code>comparisons</code></td>
+<td>List of dicts</td>
+<td><code>manylatents.benchmarking/comparison@1</code></td>
+</tr>
+<tr>
+<td><code>manifest</code></td>
+<td>Dict</td>
+<td><code>manylatents.benchmarking/manifest@1</code></td>
+</tr>
+<tr>
+<td><code>scores</code></td>
+<td><code>ScoreTable</code> or None</td>
+<td><code>manylatents.benchmarking/score@1</code></td>
+</tr>
+</tbody>
+</table>
+<p>The module exports <code>ROW_SCHEMA</code>, <code>COMPARISON_SCHEMA</code>, <code>MANIFEST_SCHEMA</code>, <code>ROW_FIELDS</code>, <code>COMPARISON_FIELDS</code> and
+<code>MODULE_VERSION</code>, which is <code>"0.1.0"</code>. The subpackage has no <code>__version__</code>; the package version is <code>manylatents.__version__</code>.
+<code>run_benchmark</code> has one row per cell, ordered by representation, target, reader and measure.
+<code>summarize</code> orders by task, producer, measure and stratum. Every field is scalar. <code>seeds</code> and
+<code>split_id</code> join values with <code>|</code>. <code>unreachable_classes</code> and <code>reader_params</code> use JSON.</p>
+<table>
+<thead>
+<tr>
+<th>Row field group</th>
+<th>Fields</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Identity</td>
+<td><code>benchmark_id</code>, <code>cell_id</code>, <code>representation</code>, <code>stage</code>, <code>target</code>, <code>target_kind</code>, <code>target_role</code>, <code>target_source</code>, <code>reader</code>, <code>measure</code>, <code>primary</code></td>
+</tr>
+<tr>
+<td>Value</td>
+<td><code>value</code>, <code>ci_low</code>, <code>ci_high</code>, <code>se</code>, <code>chance</code>, <code>higher_is_better</code>, <code>status</code>, <code>note</code></td>
+</tr>
+<tr>
+<td>Null</td>
+<td><code>null_mean</code>, <code>null_sd</code>, <code>null_quantile</code>, <code>null_unit</code>, <code>n_permutations</code>, <code>exact</code>, <code>p_value</code>, <code>min_attainable_p</code>, <code>alpha</code>, <code>margin</code>, <code>decision</code>, <code>null_note</code></td>
+</tr>
+<tr>
+<td>Design</td>
+<td><code>n_rows</code>, <code>n_rows_removed</code>, <code>n_groups</code>, <code>n_classes</code>, <code>min_class_count</code>, <code>groups_per_class_min</code>, <code>unreachable_classes</code>, <code>n_rows_unreachable</code>, <code>fold_scheme</code>, <code>folds</code>, <code>seeds</code>, <code>split_id</code>, <code>interval_note</code></td>
+</tr>
+<tr>
+<td>Representation</td>
+<td><code>dim</code>, <code>sparse</code>, <code>fit_scope</code>, <code>target_seen_by_pipeline</code>, plus sorted <code>meta</code> keys as extra columns</td>
+</tr>
+<tr>
+<td>Reader</td>
+<td><code>reader_params</code></td>
+</tr>
+<tr>
+<td>Run</td>
+<td><code>module_version</code>, <code>seconds</code></td>
+</tr>
+<tr>
+<td>Producer and stratum</td>
+<td><code>producer</code>, <code>stratum</code>, <code>null_kind</code></td>
+</tr>
+</tbody>
+</table>
+<p>Null fields, <code>alpha</code> and <code>margin</code> are None outside primary rows; <code>decision</code> is <code>reported</code>. <code>seconds</code> is the wall time of the
+representation, target and reader block. <code>status</code> is <code>ok</code> or <code>unavailable</code>; an unavailable row has <code>value = None</code> and a
+reason in <code>note</code>. Built-in notes from <code>run_benchmark</code> do not hold a target name or class label.
+External or custom notes are supplied by their scorer or producer. Extra <code>meta</code> columns follow <code>ROW_FIELDS</code> in the written
+file.</p>
+<p>For <code>run_benchmark</code>, <code>producer</code> is <code>&lt;representation&gt;/&lt;reader&gt;</code> and <code>stratum</code> is <code>all</code>.
+For general summaries, <code>producer</code> is the producer name and <code>stratum</code> can be a task stratum label.
+<code>null_kind</code> names the null that the procedure uses, as described under Statistics.
+For <code>run_benchmark</code>, it is <code>refit</code> on every primary row, also when <code>null_note</code> explains missing null values,
+and None on other rows. A representation's <code>meta</code> may not use a row field name as a key, so the keys <code>producer</code>, <code>stratum</code> and
+<code>null_kind</code> are refused.</p>
+<table>
+<thead>
+<tr>
+<th>Comparison field group</th>
+<th>Fields</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Identity</td>
+<td><code>benchmark_id</code>, <code>pair_id</code>, <code>comparison</code>, <code>cell_id_a</code>, <code>cell_id_b</code>, <code>target</code>, <code>target_kind</code>, <code>target_role</code>, <code>target_source</code>, <code>measure</code>, <code>primary</code></td>
+</tr>
+<tr>
+<td>Sides</td>
+<td><code>representation_a</code>, <code>stage_a</code>, <code>reader_a</code>, <code>descriptive_a</code>, <code>representation_b</code>, <code>stage_b</code>, <code>reader_b</code>, <code>descriptive_b</code></td>
+</tr>
+<tr>
+<td>Value</td>
+<td><code>value_a</code>, <code>value_b</code>, <code>difference</code>, <code>ci_low</code>, <code>ci_high</code>, <code>se</code>, <code>higher_is_better</code>, <code>status</code>, <code>note</code></td>
+</tr>
+<tr>
+<td>Design and run</td>
+<td><code>n_boot</code>, <code>interval_note</code>, <code>split_id</code>, <code>module_version</code></td>
+</tr>
+<tr>
+<td>Producers and stratum</td>
+<td><code>producer_a</code>, <code>producer_b</code>, <code>stratum</code></td>
+</tr>
+</tbody>
+</table>
+<p>A comparison takes <code>target</code>, <code>measure</code>, <code>primary</code>, <code>higher_is_better</code> and <code>split_id</code> from row a. So <code>primary</code> is true when
+row a is primary.</p>
+<table>
+<thead>
+<tr>
+<th>Manifest key</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>schemas</code></td>
+<td>Three summary schemas for <code>run_benchmark</code>; <code>summarize</code> also includes the score schema.</td>
+</tr>
+<tr>
+<td><code>benchmark_id</code>, <code>module_version</code>, <code>anonymized</code></td>
+<td>Run identifier, module version and anonymization flag.</td>
+</tr>
+<tr>
+<td><code>versions</code></td>
+<td>manylatents, python, numpy, scipy, pandas and scikit-learn versions.</td>
+</tr>
+<tr>
+<td><code>arguments</code></td>
+<td>Readers with <code>name</code>, <code>builtin</code> and <code>factory</code>, plus every numerical argument.</td>
+</tr>
+<tr>
+<td><code>representations</code></td>
+<td>Name, stage, shape, dtype, sparse, fingerprint, fit_scope, target_seen_by_pipeline and meta.</td>
+</tr>
+<tr>
+<td><code>targets</code></td>
+<td>Counts, removed classes, fold scheme, split ids per seed, unreachable classes, null unit and permutation plan details.</td>
+</tr>
+<tr>
+<td><code>subsample</code></td>
+<td>None, or the subsample for <code>max_rows</code>.</td>
+</tr>
+<tr>
+<td><code>protocol_id</code></td>
+<td>Shared task, split and measure identifier.</td>
+</tr>
+</tbody>
+</table>
+<p>This manifest table describes <code>run_benchmark</code>. <code>summarize</code> records <code>tasks</code> and <code>producers</code> instead of <code>targets</code> and
+<code>representations</code>, and has no <code>subsample</code>. Its <code>arguments</code> record the primary and statistics options.
+<code>run_suite</code> adds <code>suite</code> with <code>name</code> and <code>digest</code>.
+<code>BenchmarkResult.scores</code> is attached by <code>summarize</code> and <code>run_suite</code>; it is None from <code>run_benchmark</code>.</p>
+<p>For <code>run_benchmark</code>, <code>benchmark_id</code> is the first 12 hex digits of the SHA-256 of the definition.
+The definition includes module version,
+arguments, representations, targets and subsample. Library versions are not included. A representation's <code>fingerprint</code> hashes
+its shape, dtype and storage, CSR or dense, but not values. Thus different data of the same shape can share a <code>benchmark_id</code>.
+The same inputs and seeds give identical rows and comparisons except <code>seconds</code>.</p>
+<p><code>result.write(folder, anonymize=False)</code> makes the folder and its parents. It writes or overwrites <code>results.csv</code>,
+<code>comparisons.csv</code> and <code>manifest.json</code>. Without an attached score table it returns
+<code>{"results": path, "comparisons": path, "manifest": path}</code>. With a score table it also writes the four score files under
+<code>scores/</code> and adds <code>"scores": folder / "scores"</code> to the paths. Read
+<code>results.csv</code> with <code>pd.read_csv(path, dtype=str)</code> or a dtype per column, because a 12-digit hex id can otherwise parse as a
+number.</p>
+<p>For <code>run_benchmark</code>, the values of a continuous target and per-row labels of a categorical target never enter the
+summary rows, comparisons or manifest. Class labels appear only in <code>unreachable_classes</code> and <code>removed_classes</code>.
+An attached score table does write target values.</p>
+<p>For a <code>run_benchmark</code> result with <code>anonymize=True</code>, each target name and each class label becomes the first 12 hex
+digits of its SHA-256. This covers the
+<code>target</code> fields, <code>unreachable_classes</code>, <code>removed_classes</code>, the <code>target_seen_by_pipeline</code> lists and <code>stratified_by</code>. The
+writer also drops the <code>meta</code> columns and the manifest <code>meta</code>, and sets <code>anonymized = true</code>. The <code>benchmark_id</code> stays the
+same. Representation names are kept.
+The anonymizer expects the <code>targets</code> and <code>representations</code> keys of a <code>run_benchmark</code> manifest.
+It cannot anonymize a <code>summarize</code> or <code>run_suite</code> manifest, which instead has <code>tasks</code> and <code>producers</code>.
+An attached score table is written without anonymization.</p>
+<h2 id="cost-and-memory">Cost and memory</h2>
+<p>These costs and the row cap describe <code>run_benchmark</code>.</p>
+<p>Fits scale as representations × targets × readers × folds × seeds. The <code>knn</code> reader fits one scaler and one neighbour
+search per fold and seed. The null costs primary cells × <code>n_permutations</code> votes of fixed neighbours per seed, without
+refits. For the bootstrap, each row scores <code>n_boot</code> resamples with the measure, without refits.</p>
+<p>If the input exceeds <code>max_rows</code>, default 50,000, rows are subsampled once before other work. The subsample uses the first
+seed and is stratified by the first categorical target. A missing value is its own stratum, with proportional allocation.
+Without a categorical target, sampling is uniform. The manifest records input and used row counts, seed, stratifying target
+and SHA-256 of row indices. Its <code>representations</code> still describe the inputs.</p>
+<p>The run holds this memory from start to end. "At the defaults" means 50,000 rows (the <code>max_rows</code> cap), <code>n_boot=1000</code> and
+<code>n_permutations=99</code>.</p>
+<table>
+<thead>
+<tr>
+<th>What</th>
+<th>Size</th>
+<th>At the defaults</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Bootstrap indices without groups</td>
+<td>targets × <code>n_boot</code> × n_rows × 4 bytes</td>
+<td>200 MB per target</td>
+</tr>
+<tr>
+<td>Bootstrap indices with groups</td>
+<td>targets × <code>n_boot</code> × n_groups × 4 bytes</td>
+<td>small</td>
+</tr>
+<tr>
+<td>Categorical permutation plan</td>
+<td>targets × <code>n_permutations</code> × n_rows × 4 bytes</td>
+<td>20 MB per target; 2 GB with <code>n_permutations=9999</code></td>
+</tr>
+<tr>
+<td>Continuous permutation plan</td>
+<td>targets × <code>n_permutations</code> × n_rows × 8 bytes</td>
+<td>40 MB per target; 4 GB with <code>n_permutations=9999</code></td>
+</tr>
+</tbody>
+</table>
+<p>On a laptop, lower <code>n_boot</code>, <code>n_permutations</code> or <code>max_rows</code> to reduce cost. Keep <code>n_boot</code> at 200 or more for a nuisance
+decision; below 200 a nuisance row is <code>not_decidable</code>. Sparse input stays sparse: rows are selected from the CSR matrix, and
+no built-in step densifies it.</p>
+<h2 id="not-in-v01">Not in v0.1</h2>
+<table>
+<thead>
+<tr>
+<th>Not included</th>
+<th>Scope</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Engine producer</td>
+<td>No producer that trains the engine on a <code>SplitPlan</code>.</td>
+</tr>
+<tr>
+<td>Tool producer</td>
+<td>No producer that invokes an external prediction tool.</td>
+</tr>
+<tr>
+<td>Structure scorer</td>
+<td>Read external item values; do not run a structure tool.</td>
+</tr>
+<tr>
+<td>Parquet</td>
+<td>Score tables use CSV, JSON and NumPy archives.</td>
+</tr>
+<tr>
+<td>Suite config files</td>
+<td>No files under <code>configs/benchmark/suite/</code>; construct a <code>Suite</code> in Python.</td>
+</tr>
+<tr>
+<td>Ranking measures</td>
+<td>No measures of ranked results.</td>
+</tr>
+<tr>
+<td>kNN probe loader</td>
+<td>Only <code>save_knn_reference</code> is provided.</td>
+</tr>
+<tr>
+<td>Folds on object tasks</td>
+<td>Use holdout or external splits.</td>
+</tr>
+<tr>
+<td>Permutation null on object truths</td>
+<td>No permutation plan in v0.1.</td>
+</tr>
+<tr>
+<td>Decision on a lower-is-better primary</td>
+<td>Use reported rows or a higher-is-better success rule.</td>
+</tr>
+<tr>
+<td>GPU readers</td>
+<td>The built-in readers run on the CPU.</td>
+</tr>
+<tr>
+<td>Geometry metrics in this table</td>
+<td>The registry metrics stay in <code>evaluate()</code>. See <a href="../metrics/">Metrics</a>.</td>
+</tr>
+</tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": [], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
