@@ -181,7 +181,8 @@ def graph(algorithm) -> dict:
 
     Declines (``{}``) without calling ``adjacency()`` when the algorithm has no
     ``node_coordinates``: a nodes file needs positions, and a kNN graph such as
-    Leiden's would otherwise allocate an (N, N) matrix for nothing. Each undirected
+    Leiden's would otherwise allocate an (N, N) matrix for nothing. Explicit
+    ``multigraph_edges`` retain parallel edges with unit weights. Otherwise each
     edge appears once, ``source <= target``, in row-major order. A coordinate row
     count that differs from M is a defect in the algorithm, so it raises.
     """
@@ -209,11 +210,16 @@ def graph(algorithm) -> dict:
         raise ValueError(
             f"node_coordinates has {coords.shape[0]} rows but adjacency() has {m} nodes"
         )
-    edges = np.argwhere(np.triu(A)).astype(np.int64)
+    edges = getattr(algorithm, "multigraph_edges", None)
+    if edges is None:
+        edges = np.argwhere(np.triu(A)).astype(np.int64)
+        weights = A[edges[:, 0], edges[:, 1]].astype(np.float64)
+    else:
+        weights = np.ones(len(edges), dtype=np.float64)
     return {
         "graph": {
             "edges": edges,
-            "edge_weights": A[edges[:, 0], edges[:, 1]].astype(np.float64),
+            "edge_weights": weights,
             "node_ids": np.arange(m, dtype=np.int64),
             "node_coordinates": coords,
         }

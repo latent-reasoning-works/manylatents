@@ -1,0 +1,12 @@
+_target_: manylatents.algorithms.latent.screebtower.ScReebTowerModule
+n_components: 1
+neighborhood_size: ${neighborhood_size}
+t: 0
+k_smooth: null
+smoothing_mode: fixed_operator
+ell: null
+diffusion_eigen_index: 1
+filter_method: diffusion_eigenfunction
+precision: 1.0
+max_N: 5000
+random_state: ${seed}

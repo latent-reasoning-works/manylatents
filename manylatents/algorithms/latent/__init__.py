@@ -12,6 +12,7 @@ from .merging import MergingModule, ChannelLoadings
 from .classifier import ClassifierModule
 from .leiden import LeidenModule
 from .reeb_graph import ReebGraphModule
+from .screebtower import ScReebTowerModule
 from .selective_correction import SelectiveCorrectionModule
 from .foundation_encoder import FoundationEncoder
 from .trajectory_aligner import TrajectoryAligner
@@ -31,6 +32,7 @@ __all__ = [
     "ClassifierModule",
     "LeidenModule",
     "ReebGraphModule",
+    "ScReebTowerModule",
     "SelectiveCorrectionModule",
     "FoundationEncoder",
     "TrajectoryAligner",

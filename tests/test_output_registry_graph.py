@@ -144,3 +144,12 @@ def test_unfitted_reeb_declines():
 def test_shape_mismatch_raises():
     with pytest.raises(ValueError, match=r"(?s)(4.*3|3.*4)"):
         graph(_Fixed(_A4(), np.zeros((3, 2))))
+
+
+def test_multigraph_edges_preserve_parallel_edges_with_unit_weights():
+    module = _Fixed(_A4(), np.zeros((4, 2)))
+    module.multigraph_edges = np.array([[0, 1], [1, 2], [2, 3], [2, 3]], dtype=np.int64)
+    result = graph(module)["graph"]
+    np.testing.assert_array_equal(result["edges"], module.multigraph_edges)
+    np.testing.assert_array_equal(result["edge_weights"], np.ones(4))
+    assert result["edge_weights"].dtype == np.float64
