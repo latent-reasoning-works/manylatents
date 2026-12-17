@@ -11,7 +11,7 @@ echo "=========================================="
 
 # Algorithms that depend on optional packages not in [all].
 # Failures from these are reported as warnings, not errors.
-OPTIONAL_ALGOS="aa"
+OPTIONAL_ALGOS="aa screebtower"
 
 # Dynamically discover all latent algorithm configs
 ALGO_DIR="manylatents/configs/algorithms/latent"

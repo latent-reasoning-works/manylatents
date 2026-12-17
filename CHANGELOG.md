@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the fitted graph and membership. The `_vietoris_rips` default remains `max_dim=2`.
 
 ### Added
+- `screebtower` assigns each row to one Reeb node and preserves parallel edges
+  in the graph output and structural summary. It requires the optional `sc-reeb-tower` package.
 - `evaluate()` takes `targets` and `benchmark` and adds a `"benchmark"` key with the
   `BenchmarkResult`; without them nothing changes.
 - Release notes: one note per release in `docs/notes/`, in the docs under Notes, and `.github/release.yml`

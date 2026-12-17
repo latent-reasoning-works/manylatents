@@ -48,6 +48,27 @@ manyLatents provides two algorithm base classes. The decision rule is binary: if
     `edges`, `edge_weights`, `node_ids` and `node_coordinates`. `SaveOutputs` with
     `save_format: csv` writes it as nodes and edges CSV files (see Callbacks).
 
+    ### scReebTower
+
+    Select `algorithms/latent=screebtower` or use `get_algorithm("screebtower")`.
+    The registry lists `ScReebTowerModule` as `sc_reeb_tower`.
+    It needs the optional `sc-reeb-tower` package, which is not on PyPI yet.
+
+    ```bash
+    uv add git+https://github.com/KrishnaswamyLab/scReebTower.git@20ef869c1996d2ff0e4849f6f63f5fd70e0b801f
+    ```
+
+    scReebTower builds a graph of nearest neighbors, slices it at each filter level,
+    and contracts chains of degree-two nodes. The same row cap and nearest-row rule
+    as `reeb_graph` apply. For N rows after the cap, `neighborhood_size` defaults to
+    `min(30, N - 2)`. An explicit value must be between 1 and N − 2.
+
+    Each fitted row belongs to one node. Each column of the membership matrix
+    corresponds to a node position. `transform` accepts only the fitted rows in order.
+    A multigraph can have several edges between the same two nodes. `multigraph_edges`
+    and `graph.edges` keep these edges, and `structural_summary` counts them when
+    computing degrees and loops. `adjacency()` records binary connectivity.
+
     ### FoundationEncoder Pattern
 
     Frozen pretrained models also use LatentModule — `fit()` is a no-op and `transform()` wraps the model's forward pass. This is a usage convention, not a separate class. Implementations live in `manylatents-omics/manylatents/dogma/encoders/` (Evo2, ESM3, Orthrus, AlphaGenome).
