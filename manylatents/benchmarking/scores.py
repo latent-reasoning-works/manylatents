@@ -329,11 +329,14 @@ def _split_payload(split: SplitPlan) -> dict:
 
 def _measure_payload(measure: Measure) -> dict:
     """Describe a measure without serializing its callable."""
-    return {
+    payload = {
         "name": measure.name, "level": measure.level, "kinds": sorted(measure.kinds),
         "higher_is_better": measure.higher_is_better, "aggregate": measure.aggregate,
         "missing_value": measure.missing_value, "fn_is_none": measure.fn is None,
     }
+    if measure.within is not None:
+        payload["within"] = measure.within
+    return payload
 
 
 def _prediction_text(value, design: TargetDesign) -> str:

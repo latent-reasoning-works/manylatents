@@ -539,7 +539,29 @@ def _item_stat(arrays, sel, missing_value):
     return float(np.mean(aggregates))
 
 
-def _selection_statistic(measure, arrays, y_scored, per_seed, s_rows):
+def _set_value(measure, y_true, y_pred, keys):
+    """Call a set measure, passing keys when computed within groups or strata.
+
+    Args:
+        measure: Set measure with a function.
+        y_true: Selected truth vector.
+        y_pred: Selected prediction vector.
+        keys: Aligned group or stratum keys, or None without a within setting.
+
+    Returns:
+        The value returned by the set measure.
+
+    Raises:
+        MeasurementUnavailable: Required keys are absent or the measure is unavailable.
+    """
+    if measure.within is None:
+        return measure.fn(y_true, y_pred)
+    if keys is None:
+        raise MeasurementUnavailable(f"measure {measure.name} needs task {measure.within}")
+    return measure.fn(y_true, y_pred, keys)
+
+
+def _selection_statistic(measure, arrays, y_scored, per_seed, s_rows, keys):
     """Return a bootstrap statistic on the shared draw, restricted to a stratum.
 
     Args:
@@ -548,6 +570,7 @@ def _selection_statistic(measure, arrays, y_scored, per_seed, s_rows):
         y_scored: Truths of the scored items, for a set measure.
         per_seed: Seed predictions in scored-item order, for a set measure.
         s_rows: Positions of the stratum's scored items, or None for the stratum ``all``.
+        keys: Group or stratum keys in scored-item order, or None.
 
     Returns:
         A callable that maps resample rows to the statistic. A stratum keeps the order and the
@@ -560,7 +583,11 @@ def _selection_statistic(measure, arrays, y_scored, per_seed, s_rows):
             raise MeasurementUnavailable("empty stratum")
         if measure.level == "item":
             return _item_stat(arrays, sel, measure.missing_value)
-        return float(np.mean([measure.fn(y_scored[sel], sp.values[sel]) for sp in per_seed]))
+        return float(np.mean([
+            _set_value(measure, y_scored[sel], sp.values[sel],
+                       keys[sel] if keys is not None else None)
+            for sp in per_seed
+        ]))
 
     return statistic
 
@@ -607,6 +634,10 @@ def _value_rows(table, *, primary, n_boot, alpha, margin,
             for measure in table.measures.values():
                 if task.kind not in measure.kinds:
                     continue
+                task_keys = getattr(task, measure.within) if measure.within is not None else None
+                keys = (np.array([
+                    task_keys[task.index[item]] for item in split.scored_items(seeds[0])
+                ], dtype=object) if task_keys is not None and scored is not None else None)
                 arrays = (_item_arrays(table, task, pred, measure, split)
                           if measure.level == "item" and pred.error is None else None)
                 selections = [("all", np.arange(len(scored)) if scored is not None else None)]
@@ -620,6 +651,9 @@ def _value_rows(table, *, primary, n_boot, alpha, margin,
                     is_stratum = selection > 0
                     status = "unavailable" if pred.error is not None else "ok"
                     note = pred.error
+                    if status == "ok" and measure.within is not None and keys is None:
+                        status = "unavailable"
+                        note = f"measure {measure.name} needs task {measure.within}"
                     if status == "ok" and is_stratum and len(rows) < MIN_STRATUM_ITEMS:
                         status = "unavailable"
                         note = f"fewer than 10 items in the stratum ({len(rows)})"
@@ -635,12 +669,14 @@ def _value_rows(table, *, primary, n_boot, alpha, margin,
                                 value = _item_stat(arrays, rows, measure.missing_value)
                             elif is_stratum:
                                 value = float(np.mean([
-                                    measure.fn(y_scored[rows], sp.values[rows])
+                                    _set_value(measure, y_scored[rows], sp.values[rows],
+                                               keys[rows] if keys is not None else None)
                                     for sp in pred.per_seed
                                 ]))
                             else:
                                 value = float(np.mean([
-                                    measure.fn(y_scored, sp.values) for sp in pred.per_seed
+                                    _set_value(measure, y_scored, sp.values, keys)
+                                    for sp in pred.per_seed
                                 ]))
                         except MeasurementUnavailable as exc:
                             status, note = "unavailable", str(exc)
@@ -662,15 +698,17 @@ def _value_rows(table, *, primary, n_boot, alpha, margin,
                                 try:
                                     if measure.level == "set" and not is_stratum:
                                         stats = resampled(
-                                            lambda idx, fn=measure.fn, y=y_scored,
+                                            lambda idx, measure=measure, y=y_scored, keys=keys,
                                             per_seed=pred.per_seed: float(np.mean([
-                                                fn(y[idx], sp.values[idx]) for sp in per_seed
+                                                _set_value(measure, y[idx], sp.values[idx],
+                                                           keys[idx] if keys is not None else None)
+                                                for sp in per_seed
                                             ])), boot,
                                         )
                                     else:
                                         stats = resampled(_selection_statistic(
                                             measure, arrays, y_scored, pred.per_seed,
-                                            rows if is_stratum else None,
+                                            rows if is_stratum else None, keys,
                                         ), boot)
                                     ci_low, ci_high, se = percentile_interval(stats)
                                 except MeasurementUnavailable as exc:
@@ -726,7 +764,7 @@ def _null_kind(table, pred) -> str:
     return "fixed_predictions"
 
 
-def _fixed_prediction_statistic(measure, pred, y, kind):
+def _fixed_prediction_statistic(measure, pred, y, kind, keys):
     """Recompute a set or item statistic with fixed predictions and permuted truths.
 
     Args:
@@ -734,6 +772,7 @@ def _fixed_prediction_statistic(measure, pred, y, kind):
         pred: Predictions in scored-item order for each seed.
         y: Permuted truths in scored-item order.
         kind: Categorical or continuous task kind.
+        keys: Unpermuted group or stratum keys in scored-item order, or None.
 
     Returns:
         Mean statistic over seeds.
@@ -741,17 +780,20 @@ def _fixed_prediction_statistic(measure, pred, y, kind):
     Raises:
         MeasurementUnavailable: A set statistic is unavailable or a seed has no valid items.
     """
-    return _permuted_statistic(measure, [(sp.values, sp.missing) for sp in pred.per_seed], y, kind)
+    return _permuted_statistic(
+        measure, [(sp.values, sp.missing) for sp in pred.per_seed], y, kind, keys,
+    )
 
 
-def _permuted_statistic(measure, per_seed, y, kind):
+def _permuted_statistic(measure, per_seed, y, kind, keys):
     """Score each seed's predictions against permuted truths and average over seeds.
 
     Args:
         measure: Set or item measure with a scoring function.
-        per_seed: One pair of predictions and missing flags (or None) per seed, in scored-item order.
+        per_seed: Predictions and missing flags (or None) per seed, in scored-item order.
         y: Permuted truths in scored-item order.
         kind: Categorical or continuous task kind.
+        keys: Unpermuted group or stratum keys in scored-item order, or None.
 
     Returns:
         Mean statistic over seeds. An item measure scores one item at a time.
@@ -760,7 +802,9 @@ def _permuted_statistic(measure, per_seed, y, kind):
         MeasurementUnavailable: A set statistic is unavailable or a seed has no valid items.
     """
     if measure.level == "set":
-        return float(np.mean([measure.fn(y, predictions) for predictions, _ in per_seed]))
+        return float(np.mean([
+            _set_value(measure, y, predictions, keys) for predictions, _ in per_seed
+        ]))
     arrays = []
     convert = int if kind == "categorical" else float
     for predictions, missing in per_seed:
@@ -801,6 +845,11 @@ def _summary_null_fields(table, pred, row, split, plan, plan_error, n_permutatio
     if not row["primary"]:
         return fields
     measure = table.measures[row["measure"]]
+    task = table.tasks[row["target"]]
+    task_keys = getattr(task, measure.within) if measure.within is not None else None
+    keys = (np.array([
+        task_keys[task.index[item]] for item in split.scored_items(split.seeds[0])
+    ], dtype=object) if task_keys is not None and scored is not None else None)
     if n_permutations == 0:
         fields["null_note"] = "null_off"
     elif measure.level == "item" and measure.fn is None:
@@ -814,7 +863,9 @@ def _summary_null_fields(table, pred, row, split, plan, plan_error, n_permutatio
         try:
             null = np.empty(plan.n_permutations, dtype=np.float64)
             for j in range(plan.n_permutations):
-                null[j] = _fixed_prediction_statistic(measure, pred, plan.values[j], design.kind)
+                null[j] = _fixed_prediction_statistic(
+                    measure, pred, plan.values[j], design.kind, keys,
+                )
         except MeasurementUnavailable as exc:
             fields["null_note"] = f"null unavailable: {exc}"
         else:
@@ -830,7 +881,7 @@ def _summary_null_fields(table, pred, row, split, plan, plan_error, n_permutatio
                     for sp in pred.per_seed
                 ])
                 null[j] = _permuted_statistic(
-                    measure, [(value, None) for value in values], y[scored], design.kind)
+                    measure, [(value, None) for value in values], y[scored], design.kind, keys)
         except MeasurementUnavailable as exc:
             fields["null_note"] = f"null unavailable: {exc}"
         else:

@@ -52,7 +52,8 @@ class Measure:
     """A measure with its target kinds, direction, and aggregation settings.
 
     The argument order of ``fn`` is ``(y_true, y_pred)`` for a set measure and
-    ``(truth, prediction)`` for an item measure. ``chance`` takes ``y_true``.
+    ``(truth, prediction)`` for an item measure. With ``within``, a set measure also takes
+    an aligned vector of group or stratum keys. ``chance`` takes ``y_true``.
     """
 
     name: str
@@ -63,12 +64,13 @@ class Measure:
     chance: Callable | None = None
     aggregate: Literal["mean"] | None = None
     missing_value: float | None = None
+    within: Literal["groups", "strata"] | None = None
 
     def __post_init__(self) -> None:
-        """Validate the measure's level, kinds, and aggregation settings.
+        """Validate the measure's level, kinds, aggregation, and within settings.
 
         Raises:
-            ValueError: The level, kinds, or aggregation settings are invalid.
+            ValueError: The level, kinds, aggregation, or within settings are invalid.
         """
         if self.level not in ("item", "set"):
             raise ValueError("level must be 'item' or 'set'")
@@ -79,6 +81,10 @@ class Measure:
                 raise ValueError("a set measure must have aggregate and missing_value set to None")
         elif self.aggregate != "mean":
             raise ValueError("an item measure must have aggregate='mean'")
+        if self.within not in (None, "groups", "strata"):
+            raise ValueError("within must be None, 'groups', or 'strata'")
+        if self.within is not None and (self.level != "set" or self.fn is None):
+            raise ValueError("a measure with within must be a set measure with a function")
 
     @property
     def kind(self) -> str:
@@ -500,6 +506,94 @@ EXTENDED_MEASURES: dict[str, Measure] = {
         normalized_mutual_information, chance_none,
     ),
 }
+
+
+_PER_GROUP_DEFINITIONS: dict[str, tuple[str, str]] = {}
+
+
+def per_group(base: str | Measure, *, by: str = "groups", name: str | None = None) -> Measure:
+    """Register a set measure computed within each key and weighted by its row count.
+
+    Args:
+        base: Registered name or a set measure with a function and no within setting.
+        by: Task keys to use, either ``groups`` or ``strata``.
+        name: Registered name, or the base name with ``_per_group`` or ``_per_stratum``.
+
+    Returns:
+        The registered measure, reusing the object for the same base name, by, and name.
+        Continuous measures retain the base chance function; other kinds have no chance.
+
+    Raises:
+        ValueError: The base or by is invalid, or the name has another definition.
+        KeyError: A base name is not registered.
+    """
+    if isinstance(base, str):
+        base = get_measure(base)
+    if (not isinstance(base, Measure) or base.level != "set"
+            or base.fn is None or base.within is not None):
+        raise ValueError("base must be a set measure with a function and within=None")
+    if by not in ("groups", "strata"):
+        raise ValueError("by must be 'groups' or 'strata'")
+    suffix = "per_group" if by == "groups" else "per_stratum"
+    name = name if name is not None else f"{base.name}_{suffix}"
+    definition = (base.name, by)
+    if name in MEASURES or name in ITEM_MEASURES or name in EXTENDED_MEASURES:
+        if (_PER_GROUP_DEFINITIONS.get(name) == definition
+                and name in EXTENDED_MEASURES):
+            return EXTENDED_MEASURES[name]
+        raise ValueError(f"measure {name!r} is already registered with another definition")
+
+    def grouped_value(y_true, y_pred, keys):
+        """Compute the mean within keys, weighted by row counts including repetitions.
+
+        Args:
+            y_true: The truth vector.
+            y_pred: The prediction vector, aligned with the truth.
+            keys: A one-dimensional vector of group or stratum identifiers.
+
+        Returns:
+            The weighted mean as a Python float.
+
+        Raises:
+            ValueError: The inputs are not vectors of equal length.
+            MeasurementUnavailable: No rows exist or any key has an unavailable value.
+        """
+        truth, prediction, keys = np.asarray(y_true), np.asarray(y_pred), np.asarray(
+            keys, dtype=object,
+        )
+        if (truth.ndim != 1 or prediction.ndim != 1 or keys.ndim != 1
+                or truth.size != prediction.size or truth.size != keys.size):
+            raise ValueError("truth, prediction, and keys must be equal-length vectors")
+        if truth.size == 0:
+            raise MeasurementUnavailable("no rows to score")
+        distinct_keys = list(dict.fromkeys(keys))
+        total = 0.0
+        unavailable = 0
+        first_reason = None
+        for key in distinct_keys:
+            selected = keys == key
+            try:
+                value = base.fn(truth[selected], prediction[selected])
+            except MeasurementUnavailable as exc:
+                unavailable += 1
+                if first_reason is None:
+                    first_reason = str(exc)
+            else:
+                total += np.count_nonzero(selected) * value
+        if unavailable:
+            raise MeasurementUnavailable(
+                f"{base.name} is unavailable in {unavailable} of {len(distinct_keys)} "
+                f"groups: {first_reason}"
+            )
+        return float(total / truth.size)
+
+    measure = Measure(
+        name, "set", base.kinds, base.higher_is_better, grouped_value,
+        base.chance if base.kinds == frozenset({"continuous"}) else chance_none, within=by,
+    )
+    EXTENDED_MEASURES[name] = measure
+    _PER_GROUP_DEFINITIONS[name] = definition
+    return measure
 
 
 MEASURES: dict[str, Measure] = {

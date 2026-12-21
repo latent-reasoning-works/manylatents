@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the fitted graph and membership. The `_vietoris_rips` default remains `max_dim=2`.
 
 ### Added
+- `Measure.within` and `per_group` for set measures averaged by group or stratum size,
+  with aligned keys in summary values, bootstrap intervals, permutation nulls, and stored tables.
 - Set measures `pearson`, `auroc`, `average_precision`, `adjusted_rand_index`,
   `normalized_mutual_information`, and `top_k_concordance`, with `top_k_concordance_measure(k)`
   and the `EXTENDED_MEASURES` registry for scoring and statistics.

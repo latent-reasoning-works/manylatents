@@ -489,6 +489,68 @@ A lower-is-better measure is never a primary. `summarize` raises `ValueError` wi
 primary measure <name> is lower-is-better; v0.1 decides only on higher-is-better measures (use a success rule)
 ```
 
+### Measures within groups
+
+`Measure.within` selects the task keys passed to a set measure's function.
+Its default, `None`, calls `fn(truths, predictions)` as before. With `"groups"` or `"strata"`,
+the call is `fn(truths, predictions, keys)`. The keys are a one-dimensional object array
+aligned with the scored items, drawn from `Task.groups` or `Task.strata`.
+Only a set measure with a function can use this setting.
+
+`per_group(base, by="groups", name=None)` computes a base set measure within each distinct
+key, then averages the values weighted by the number of rows for each key.
+Equal sizes give the plain mean over keys. The base can be a registered name or a `Measure`;
+it must have a function and `within=None`. Import `per_group` from
+`manylatents.benchmarking.measures`:
+
+```python
+from manylatents.benchmarking.measures import per_group
+
+# Each group contains the responses to one perturbation.
+perturbation_correlation = per_group("pearson")
+
+# In a crossed design, each item is a cell-feature pair.
+# Task.groups identifies cells; Task.strata identifies features.
+feature_correlation = per_group("pearson", by="strata")
+```
+
+The first example computes Pearson correlation within each perturbation and averages those
+values by perturbation size. A crossed design has items that belong to both a group and a
+stratum. The second example computes Pearson correlation across cells within each feature.
+It averages the feature values by feature size. The same construction with
+`per_group("r2", by="strata")` computes the coefficient of determination within each stratum.
+
+The default names are `pearson_per_group` and `pearson_per_stratum` in these examples.
+The factory registers each measure in `EXTENDED_MEASURES`. Repeating the same base name,
+`by`, and name returns the same object; a name with another definition raises `ValueError`.
+Direction and kinds come from the base. A continuous base retains its chance function,
+evaluated on the pooled truth; other kinds have no chance level.
+Call the factory in a reading process before `ScoreTable.read` restores a stored measure.
+Stored descriptions add `within` only for measures that use it.
+
+The interval uses the task's bootstrap, which samples whole groups when groups are present.
+For `by="groups"`, drawing a group twice repeats its rows, preserves its value, and doubles
+its weight. For unequal group sizes, the weight includes both group size and draw count.
+For `by="strata"` in a crossed design, each stratum's measure is computed again on the rows
+of the drawn groups. Without task groups, the bootstrap samples rows.
+
+The null is the distribution of values after permuting the truths. When truth varies within
+a task group, the null permutes truths inside each group and keeps what the items in that
+group share. It keeps the group and stratum keys fixed. For `by="groups"`, it tests the
+association inside a group. For `by="strata"` with task groups, it tests information specific
+to a stratum beyond the level of the group. If truth is constant within every group, the
+null permutes whole groups; without groups, it permutes rows.
+
+A constant prediction inside a group makes correlation undefined there. The whole measure
+is then unavailable, with the number of affected groups and the first reason in the note.
+A baseline that predicts one constant per group has no value under such a correlation
+measure. Missing task groups or strata also give an unavailable row with a note naming the
+required keys.
+
+With `by_stratum=True`, `summarize` also computes one row per stratum. For `within="strata"`,
+each such row equals the base measure on that stratum, subject to the usual minimum size.
+Pass `by_stratum=False` when there are many strata. `run_benchmark` does not use these measures.
+
 ## The score table
 
 `score(task, split, predictions, measures)` returns a `ScoreTable`. `predictions` is a sequence of `Predictions`;
@@ -572,6 +634,8 @@ To load both files, pass `scores_path` and non-empty `external_measures` togethe
 Its `load(path)` returns `LoadedBenchmark`; the external table is in `external`.
 
 ## Statistics
+
+See [Measures within groups](#measures-within-groups) for values computed within task keys.
 
 `summarize` turns a score table into a `BenchmarkResult`:
 
