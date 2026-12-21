@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 from sklearn.model_selection import KFold
 
-from manylatents.benchmarking.inputs import Target
+from manylatents.benchmarking.inputs import Target, _is_missing
 from manylatents.benchmarking.tasks import Task
 
 MIN_GROUPS = 3
@@ -443,6 +443,7 @@ def make_splits(task: Task, *, folds: int = 5, seeds: Sequence[int] = (0,)) -> S
 
 def holdout_split(
     task: Task, test_items: Iterable[str], *, seeds: Sequence[int] = (0,),
+    disjoint_groups: bool = False,
 ) -> SplitPlan:
     """Build a plan with fixed test items and remaining items used for training.
 
@@ -450,12 +451,137 @@ def holdout_split(
         task: Task to split.
         test_items: Non-empty test identifiers leaving at least one training item.
         seeds: Seeds associated with copies of the fixed assignment.
+        disjoint_groups: Require task groups and refuse groups on both sides of an
+            available holdout. False preserves the caller's item selection without a check.
 
     Returns:
         A holdout plan, possibly unavailable after checking scored truth.
+
+    Raises:
+        ValueError: If test identifiers are invalid, or disjoint_groups is True and
+            task groups are absent or appear on both sides of an available holdout.
     """
+    if disjoint_groups and task.groups is None:
+        raise ValueError(f"task {task.name!r}: disjoint_groups requires task.groups")
     design = prepare_task(task, kind="holdout", folds=1, seeds=seeds, test_items=test_items)
-    return _plan(task, design, "holdout")
+    plan = _plan(task, design, "holdout")
+    if disjoint_groups and plan.assignments:
+        leakage = group_leakage(task, plan)
+        if leakage:
+            labels = ", ".join(leakage[:5])
+            if len(leakage) > 5:
+                labels += f" (and {len(leakage) - 5} more)"
+            raise ValueError(
+                f"task {task.name!r}: groups on both sides of the holdout: {labels}"
+            )
+    return plan
+
+
+def _split_labels(task: Task, labels) -> tuple[str, ...]:
+    """Validate one group label per task item and convert the labels to strings.
+
+    Args:
+        task: Task supplying item count and default groups.
+        labels: Labels in task order, or None to use task.groups.
+
+    Returns:
+        One string label per task item.
+
+    Raises:
+        ValueError: If labels are absent, missing, or not one label per task item.
+    """
+    prefix = f"task {task.name!r}: "
+    if labels is None:
+        labels = task.groups
+    if labels is None:
+        raise ValueError(prefix + "labels are required when task.groups is None")
+    try:
+        labels = np.asarray(labels, dtype=object)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(prefix + "labels must have one label per item") from exc
+    if labels.ndim != 1 or len(labels) != task.n_items:
+        raise ValueError(prefix + "labels must have one label per item")
+    if any(_is_missing(label) for label in labels):
+        raise ValueError(prefix + "labels contain missing values")
+    return tuple(str(label) for label in labels)
+
+
+def group_leakage(task: Task, split: SplitPlan, *, labels=None) -> tuple[str, ...]:
+    """Return labels shared by train and test items across every seed and test fold.
+
+    Args:
+        task: Task whose item order defines the labels.
+        split: Plan for this task. Dropped items are ignored.
+        labels: One label per task item, converted to strings. Defaults to task.groups.
+
+    Returns:
+        A sorted tuple of shared labels. External plans and plans without assignments
+        return an empty tuple.
+
+    Raises:
+        ValueError: If the plan belongs to another task, labels and task groups are both
+            absent, the label count differs from task.n_items, or a label is missing.
+            None, NaN and empty strings are missing labels.
+    """
+    if split.task != task.name:
+        raise ValueError(f"task {task.name!r}: split belongs to task {split.task!r}")
+    labels = _split_labels(task, labels)
+    if not split.assignments:
+        return ()
+    label_of = dict(zip(task.item_ids, labels, strict=True))
+    leakage = set()
+    for seed in split.seeds:
+        for fold in split.test_folds(seed):
+            train = {label_of[item] for item in split.train_items(seed, fold)}
+            test = {label_of[item] for item in split.test_items(seed, fold)}
+            leakage.update(train & test)
+    return tuple(sorted(leakage))
+
+
+def group_holdout_split(
+    task: Task, test_groups: Iterable, *, labels=None, seeds: Sequence[int] = (0,),
+) -> SplitPlan:
+    """Build a holdout with every item of each selected group on the test side.
+
+    The minimum of three scored groups still counts task.groups, not labels. To hold
+    out one label, pass its label vector through labels= on a task whose groups are None or whose
+    held-out items contain at least three scored task groups.
+
+    Args:
+        task: Task to split.
+        test_groups: Non-empty collection of labels converted to strings. A single
+            string is refused, and at least one group must stay in train.
+        labels: One label per task item, converted to strings. Defaults to task.groups.
+        seeds: Seeds associated with copies of the fixed assignment.
+
+    Returns:
+        A holdout plan, possibly unavailable after checking scored truth.
+
+    Raises:
+        ValueError: If test_groups is empty, a string, contains an unknown label, or
+            selects every group. Also raised if labels and task groups are both absent,
+            the label count differs from task.n_items, or a label is missing.
+            None, NaN and empty strings are missing labels.
+    """
+    labels = _split_labels(task, labels)
+    prefix = f"task {task.name!r}: "
+    if isinstance(test_groups, str):
+        raise ValueError(prefix + "test_groups must be a collection of labels, not a string")
+    test_groups = {str(label) for label in test_groups}
+    if not test_groups:
+        raise ValueError(prefix + "test_groups must be non-empty")
+    known_groups = set(labels)
+    for label in sorted(test_groups - known_groups):
+        raise ValueError(prefix + f"unknown test group {label!r}")
+    if test_groups == known_groups:
+        raise ValueError(prefix + "at least one group must stay in train")
+    test_items = tuple(
+        item for item, label in zip(task.item_ids, labels, strict=True) if label in test_groups
+    )
+    plan = holdout_split(task, test_items, seeds=seeds)
+    if plan.assignments:
+        assert group_leakage(task, plan, labels=labels) == ()
+    return plan
 
 
 def external_split(task: Task, *, training_cutoff: str | None = None) -> SplitPlan:

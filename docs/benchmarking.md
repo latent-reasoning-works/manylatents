@@ -186,9 +186,10 @@ Object truth is a sequence of objects or a mapping with every item present; None
 |---|---|---|
 | `make_splits(task, folds=5, seeds=(0,))` | `kfold`, `group_kfold` or `leave_one_group_out` | All kept items. |
 | `holdout_split(task, test_items, seeds=(0,))` | `holdout` | The named test items that remain after missing truth is removed. |
+| `group_holdout_split(task, test_groups, labels=None, seeds=(0,))` | `holdout` | The items of the named groups that remain after missing truth is removed. |
 | `external_split(task, training_cutoff=None)` | `external` | All kept items, with seed 0 and no train items. |
 
-`folds`, `seeds` and `training_cutoff` in these constructors are keyword-only.
+`folds`, `seeds`, `labels`, `disjoint_groups` and `training_cutoff` are keyword-only.
 `SplitPlan.train_items(seed, fold)` and `test_items(seed, fold)` return ids in task order.
 `scored_items(seed)` returns all test ids in task order. For holdout, train assignments are -1 and test assignments are 0.
 For external, all assignments are 0. `split_id` joins the per-seed assignment hashes with `|`.
@@ -206,7 +207,19 @@ An object task takes only holdout or external splits. For a task named `pose`, a
 ```text
 task 'pose': an object task takes only a holdout or an external split
 ```
-Holdout test ids are selected by the caller. Unlike grouped folds, holdout does not check that groups stay on one side.
+The caller still selects holdout test ids. `holdout_split(..., disjoint_groups=True)` refuses an
+available holdout with groups on both sides and requires `task.groups`.
+`group_holdout_split` holds out whole groups. `group_leakage(task, plan, labels=None)` reports the
+sorted labels on both sides across every seed and test fold of any plan. It ignores dropped items
+and returns `()` for external or unavailable plans. Import `group_holdout_split` and `group_leakage`
+from `manylatents.benchmarking.splits`.
+
+Both functions accept `labels=` as one label per task item in task order and default to `task.groups`.
+Labels are converted to strings; absent labels, wrong lengths, None, NaN and empty strings are refused.
+The rule of fewer than 3 scored groups still counts `task.groups`, not `labels`.
+To hold out one label, pass its label vector through `labels=` on a task whose `groups` is None or
+whose held-out items contain at least 3 scored task groups. Holding out one group from `task.groups`
+alone remains unavailable with `fewer than 3 groups (1)`.
 
 ## Producers
 

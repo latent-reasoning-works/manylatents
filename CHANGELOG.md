@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the fitted graph and membership. The `_vietoris_rips` default remains `max_dim=2`.
 
 ### Added
+- `group_holdout_split` for whole-group holdouts, `group_leakage` to report labels on both sides,
+  and `holdout_split(..., disjoint_groups=True)` to refuse groups on both sides of a holdout.
 - `Measure.within` and `per_group` for set measures averaged by group or stratum size,
   with aligned keys in summary values, bootstrap intervals, permutation nulls, and stored tables.
 - Set measures `pearson`, `auroc`, `average_precision`, `adjusted_rand_index`,
