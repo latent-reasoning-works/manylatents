@@ -414,6 +414,59 @@ The registry also supplies item measures:
 | `squared_error` | continuous | Squared difference between truth and prediction. | Lower is better. |
 | `correct` | categorical | 1.0 for equal codes, otherwise 0.0. | Higher is better. |
 
+**Added set measures**
+
+Import these functions and `EXTENDED_MEASURES` from `manylatents.benchmarking.measures`.
+Resolve their registered names with `get_measure`. `EXTENDED_MEASURES` contains the five fixed
+names below at import time. Call `top_k_concordance_measure(k)` to register `top_<k>_concordance`.
+Repeated calls with the same `k` return the same `Measure` object. `MEASURES` stays the four
+measures of `run_benchmark`; its defaults and primary pairs do not change.
+
+| Name | Kind | Truth / prediction | Chance | Direction | Unavailable |
+|---|---|---|---|---|---|
+| `pearson` | continuous | floats / floats | 0 | Higher | Either constant |
+| `auroc` | continuous | binary / score | 0.5 | Higher | Invalid binary truth |
+| `average_precision` | continuous | binary / score | Positive rate | Higher | Invalid binary truth |
+| `adjusted_rand_index` | categorical | codes / codes | 0 | Higher | One truth class |
+| `normalized_mutual_information` | categorical | codes / codes | None | Higher | One truth class |
+| `top_<k>_concordance` | continuous | evidence / evidence | (2K + 1) / (3n) | Higher | n < 2 |
+
+`pearson` is the linear correlation, clipped to [-1, 1]. `auroc` is the area under the receiver
+operating characteristic curve, computed from average ranks. `average_precision` is precision
+weighted by increases in recall at distinct score thresholds. Binary truth uses 0.0 and 1.0;
+larger prediction scores mean more positive. The positive rate is the share of truths equal to
+1.0. Invalid binary truth means a value outside {0, 1} or only one class. Both cases raise
+`MeasurementUnavailable`, so a suite can report an unavailable row and continue.
+
+`adjusted_rand_index` measures agreement between two partitions with a correction for chance.
+`normalized_mutual_information` divides mutual information by the arithmetic mean of the two
+partition entropies. Codes are nonnegative integers. Their names are arbitrary; a predicted
+cluster need not have the name of a truth class.
+
+`top_k_concordance` sums the intersections of the two top-j sets for j = 1 through K, then
+divides by K(K + 1)/2. Here n is the item count, k is an integer of at least 1, and K = min(k, n).
+Evidence means one numeric score per item, with larger scores ranked first. Ties follow item
+order in both rankings. Equal top-K rankings give 1.0. Under a random ranking the expected
+intersection at j is j²/n, which gives the chance level in the table. Invalid k raises
+`ValueError`. All six measures require nonempty vectors of equal length; continuous inputs
+must be finite.
+
+The existing statistics apply to these set measures:
+
+- **Value:** score all scored items together once per seed, then average across seeds.
+- **Interval:** use the task's paired bootstrap over rows or whole groups. Every resample must
+  succeed. A resample with one truth class makes the interval unavailable for `auroc` and
+  `average_precision`. The row keeps its value; `ci_low` and `ci_high` are `None`, and
+  `interval_note` holds the reason.
+- **Null:** only primary rows get a null. `GivenPredictions` uses `fixed_predictions`, which
+  permutes truths and keeps predictions fixed. A live `ReaderProducer` uses `refit`.
+- **Decision:** use the existing decision table. All six measures can be selected with
+  `Primary` because all six are higher-is-better. A non-primary row is `reported`.
+
+A ranking measure has kind `continuous` because a `categorical` task codes predictions as
+classes. Store binary truth as 0.0 and 1.0 in a `continuous` task. A reader on that task is a
+regressor, so its prediction is a score.
+
 For `level="set"`, `aggregate` and `missing_value` must be None. For `level="item"`, `aggregate` must be `"mean"`.
 `get_measure(name)` returns a registered measure; `register_measure(measure)` adds a new name and refuses an existing
 name; `list_measures()` lists the names in sorted order. These names are available from the prediction-measures module.
@@ -1033,7 +1086,7 @@ no built-in step densifies it.
 | Structure scorer | Read external item values; do not run a structure tool. |
 | Parquet | Score tables use CSV, JSON and NumPy archives. |
 | Suite config files | No files under `configs/benchmark/suite/`; construct a `Suite` in Python. |
-| Ranking measures | No measures of ranked results. |
+| Ranking of a list per item | `auroc`, `average_precision` and `top_<k>_concordance` score one ranking over the items of a task; a ranked list inside one item has no measure. |
 | kNN probe loader | Only `save_knn_reference` is provided. |
 | Folds on object tasks | Use holdout or external splits. |
 | Permutation null on object truths | No permutation plan in v0.1. |

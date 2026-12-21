@@ -1,14 +1,16 @@
-"""The measures of ``manylatents.benchmarking``: the four set measures, their chance levels, the
-primary table, the item measures and the registry."""
+"""Set and item measures, chance levels, the primary table, and the measure registries."""
 from __future__ import annotations
 
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
+from numbers import Integral
 from typing import Literal
 
 import numpy as np
 from scipy.stats import rankdata
+from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score
 
 from manylatents.utils.exceptions import MeasurementUnavailable
 
@@ -218,6 +220,288 @@ def chance_zero(y_true: np.ndarray) -> float | None:
     return 0.0
 
 
+def chance_half(y_true: np.ndarray) -> float | None:
+    """Return the chance level 0.5 for area under the ROC curve.
+
+    Args:
+        y_true: The truth vector; its values do not change this chance level.
+
+    Returns:
+        0.5 as a Python float.
+    """
+    return 0.5
+
+
+def chance_positive_rate(y_true: np.ndarray) -> float | None:
+    """Return the share of positive truths for average precision.
+
+    Args:
+        y_true: The scored truth vector, with positives coded as 1.0.
+
+    Returns:
+        The share of entries equal to 1.0 as a Python float.
+
+    Raises:
+        MeasurementUnavailable: The truth is empty.
+    """
+    truth = np.asarray(y_true)
+    if truth.size == 0:
+        raise MeasurementUnavailable("no rows to score")
+    return float(np.mean(truth == 1.0))
+
+
+def pearson(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+    """Return the Pearson correlation, clipped to [-1, 1].
+
+    Args:
+        y_true: Float values, 1-D.
+        y_pred: Float values, 1-D, of the same length.
+
+    Returns:
+        The correlation as a Python float in [-1, 1].
+
+    Raises:
+        ValueError: The inputs are not 1-D or differ in length.
+        MeasurementUnavailable: The inputs are empty, non-finite, or constant.
+    """
+    truth, prediction = _validated_pair(y_true, y_pred, categorical=False)
+    if np.all(truth == truth[0]) or np.all(prediction == prediction[0]):
+        raise MeasurementUnavailable(
+            "pearson is undefined when the truth or the prediction is constant"
+        )
+    # Scale before centering to avoid overflow with large finite values.
+    truth = truth / np.max(np.abs(truth))
+    prediction = prediction / np.max(np.abs(prediction))
+    truth, prediction = truth - truth.mean(), prediction - prediction.mean()
+    correlation = np.dot(truth / np.linalg.norm(truth), prediction / np.linalg.norm(prediction))
+    return float(np.clip(correlation, -1, 1))
+
+
+def _binary_truth(y_true: np.ndarray) -> np.ndarray:
+    """Check binary truth and return the positive mask.
+
+    Args:
+        y_true: A nonempty, validated float vector.
+
+    Returns:
+        A boolean vector marking entries equal to 1.0.
+
+    Raises:
+        MeasurementUnavailable: The truth is not binary or holds only one class.
+    """
+    if np.any((y_true != 0.0) & (y_true != 1.0)):
+        raise MeasurementUnavailable("the truth must hold only 0 and 1")
+    positive = y_true == 1.0
+    if np.all(positive) or not np.any(positive):
+        raise MeasurementUnavailable("the truth holds one class")
+    return positive
+
+
+def auroc(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+    """Return the area under the receiver operating characteristic curve from average ranks.
+
+    Args:
+        y_true: Binary truth values 0.0 or 1.0, 1-D.
+        y_pred: Float scores, 1-D, of the same length; larger means more positive.
+
+    Returns:
+        The area as a Python float in [0, 1].
+
+    Raises:
+        ValueError: The inputs are not 1-D or differ in length.
+        MeasurementUnavailable: The inputs are empty or non-finite, or the truth is not
+            binary or holds only one class.
+    """
+    truth, prediction = _validated_pair(y_true, y_pred, categorical=False)
+    positive = _binary_truth(truth)
+    n_positive = int(np.count_nonzero(positive))
+    n_negative = truth.size - n_positive
+    rank_sum = np.sum(rankdata(prediction, method="average")[positive])
+    return float(
+        (rank_sum - n_positive * (n_positive + 1) / 2) / (n_positive * n_negative)
+    )
+
+
+def average_precision(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+    """Return precision weighted by increases in recall at distinct score thresholds.
+
+    Args:
+        y_true: Binary truth values 0.0 or 1.0, 1-D.
+        y_pred: Float scores, 1-D, of the same length; larger means more positive.
+
+    Returns:
+        Average precision as a Python float in [0, 1].
+
+    Raises:
+        ValueError: The inputs are not 1-D or differ in length.
+        MeasurementUnavailable: The inputs are empty or non-finite, or the truth is not
+            binary or holds only one class.
+    """
+    truth, prediction = _validated_pair(y_true, y_pred, categorical=False)
+    positive = _binary_truth(truth)
+    order = np.argsort(-prediction, kind="stable")
+    scores = prediction[order]
+    threshold_ends = np.r_[np.flatnonzero(scores[:-1] != scores[1:]), truth.size - 1]
+    true_positives = np.cumsum(positive[order])[threshold_ends]
+    precision = true_positives / (threshold_ends + 1)
+    recall_increments = np.diff(np.r_[0, true_positives]) / true_positives[-1]
+    return float(np.dot(recall_increments, precision))
+
+
+def adjusted_rand_index(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+    """Return the adjusted Rand index of two partitions, independent of their code names.
+
+    Args:
+        y_true: Nonnegative int codes for the reference partition, 1-D.
+        y_pred: Nonnegative int codes for the predicted partition, 1-D, of the same length.
+
+    Returns:
+        The adjusted Rand index as a Python float, with 1.0 for equal partitions.
+
+    Raises:
+        ValueError: The inputs are not 1-D nonnegative int vectors of equal length.
+        MeasurementUnavailable: The inputs are empty or the truth holds only one class.
+    """
+    truth, prediction = _validated_pair(y_true, y_pred, categorical=True)
+    if np.unique(truth).size == 1:
+        raise MeasurementUnavailable("the truth holds one class")
+    return float(adjusted_rand_score(truth, prediction))
+
+
+def normalized_mutual_information(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+    """Return mutual information divided by the arithmetic mean of the partition entropies.
+
+    Args:
+        y_true: Nonnegative int codes for the reference partition, 1-D.
+        y_pred: Nonnegative int codes for the predicted partition, 1-D, of the same length.
+
+    Returns:
+        Normalized mutual information as a Python float in [0, 1].
+
+    Raises:
+        ValueError: The inputs are not 1-D nonnegative int vectors of equal length.
+        MeasurementUnavailable: The inputs are empty or the truth holds only one class.
+    """
+    truth, prediction = _validated_pair(y_true, y_pred, categorical=True)
+    if np.unique(truth).size == 1:
+        raise MeasurementUnavailable("the truth holds one class")
+    return float(normalized_mutual_info_score(truth, prediction, average_method="arithmetic"))
+
+
+def _validated_k(k: int) -> int:
+    """Return a positive integer ranking cutoff.
+
+    Args:
+        k: The requested cutoff, including numpy integers.
+
+    Returns:
+        The cutoff as a Python int.
+
+    Raises:
+        ValueError: The cutoff is not an integer of at least 1, or is a boolean.
+    """
+    if isinstance(k, (bool, np.bool_)) or not isinstance(k, Integral) or k < 1:
+        raise ValueError("k must be an integer of at least 1")
+    return int(k)
+
+
+def top_k_concordance(y_true: np.ndarray, y_pred: np.ndarray, *, k: int) -> float:
+    """Return normalized overlap summed over the first k prefixes of two descending rankings.
+
+    Ties follow item order. The cutoff is capped at the item count.
+
+    Args:
+        y_true: Reference evidence scores, 1-D; larger means more evidence.
+        y_pred: Method evidence scores, 1-D, of the same length.
+        k: Integer cutoff of at least 1.
+
+    Returns:
+        The sum of prefix intersections divided by K (K + 1) / 2, where K = min(k, n)
+        and n is the item count, as a Python float in [0, 1].
+
+    Raises:
+        ValueError: The inputs are not 1-D, differ in length, or k is invalid.
+        MeasurementUnavailable: The inputs are non-finite or contain fewer than two items.
+    """
+    k = _validated_k(k)
+    truth, prediction = _validated_pair(y_true, y_pred, categorical=False)
+    if truth.size < 2:
+        raise MeasurementUnavailable("fewer than 2 items")
+    cutoff = min(k, truth.size)
+    truth_order = np.argsort(-truth, kind="stable")[:cutoff]
+    prediction_order = np.argsort(-prediction, kind="stable")[:cutoff]
+    truth_seen, prediction_seen = set(), set()
+    intersection = total = 0
+    for truth_item, prediction_item in zip(truth_order, prediction_order, strict=True):
+        truth_seen.add(truth_item)
+        intersection += int(truth_item in prediction_seen)
+        prediction_seen.add(prediction_item)
+        intersection += int(prediction_item in truth_seen)
+        total += intersection
+    return float(total / (cutoff * (cutoff + 1) / 2))
+
+
+def _chance_top_k_concordance(y_true: np.ndarray, *, k: int) -> float:
+    """Return expected concordance under a random ranking.
+
+    Args:
+        y_true: The scored truth vector.
+        k: Validated positive integer cutoff.
+
+    Returns:
+        (2K + 1) / (3n), with K = min(k, n) and n the item count, as a Python float.
+
+    Raises:
+        MeasurementUnavailable: The truth holds fewer than two items.
+    """
+    n_items = len(y_true)
+    if n_items < 2:
+        raise MeasurementUnavailable("fewer than 2 items")
+    return float((2 * min(k, n_items) + 1) / (3 * n_items))
+
+
+def top_k_concordance_measure(k: int) -> Measure:
+    """Return and register a set measure for top-k concordance, reusing it on later calls.
+
+    Args:
+        k: Integer cutoff of at least 1.
+
+    Returns:
+        The higher-is-better continuous measure named ``top_<k>_concordance``.
+
+    Raises:
+        ValueError: The cutoff is invalid or the name is registered in another registry.
+    """
+    k = _validated_k(k)
+    name = f"top_{k}_concordance"
+    if name in MEASURES or name in ITEM_MEASURES:
+        raise ValueError(f"measure {name!r} is already registered")
+    if name not in EXTENDED_MEASURES:
+        EXTENDED_MEASURES[name] = Measure(
+            name, "set", frozenset({"continuous"}), True,
+            partial(top_k_concordance, k=k), partial(_chance_top_k_concordance, k=k),
+        )
+    return EXTENDED_MEASURES[name]
+
+
+EXTENDED_MEASURES: dict[str, Measure] = {
+    "pearson": Measure("pearson", "set", frozenset({"continuous"}), True, pearson, chance_zero),
+    "auroc": Measure("auroc", "set", frozenset({"continuous"}), True, auroc, chance_half),
+    "average_precision": Measure(
+        "average_precision", "set", frozenset({"continuous"}), True,
+        average_precision, chance_positive_rate,
+    ),
+    "adjusted_rand_index": Measure(
+        "adjusted_rand_index", "set", frozenset({"categorical"}), True,
+        adjusted_rand_index, chance_zero,
+    ),
+    "normalized_mutual_information": Measure(
+        "normalized_mutual_information", "set", frozenset({"categorical"}), True,
+        normalized_mutual_information, chance_none,
+    ),
+}
+
+
 MEASURES: dict[str, Measure] = {
     "balanced_accuracy": Measure(
         "balanced_accuracy", "set", frozenset({"categorical"}), True,
@@ -356,6 +640,8 @@ def get_measure(name: str) -> Measure:
         return MEASURES[name]
     if name in ITEM_MEASURES:
         return ITEM_MEASURES[name]
+    if name in EXTENDED_MEASURES:
+        return EXTENDED_MEASURES[name]
     raise KeyError(f"unknown measure {name!r}; known: {', '.join(list_measures())}")
 
 
@@ -371,7 +657,8 @@ def register_measure(measure: Measure) -> None:
     """
     if not isinstance(measure, Measure):
         raise TypeError("measure must be a Measure")
-    if measure.name in MEASURES or measure.name in ITEM_MEASURES:
+    if (measure.name in MEASURES or measure.name in ITEM_MEASURES
+            or measure.name in EXTENDED_MEASURES):
         raise ValueError(f"measure {measure.name!r} is already registered")
     registry = MEASURES if measure.level == "set" else ITEM_MEASURES
     registry[measure.name] = measure
@@ -379,4 +666,4 @@ def register_measure(measure: Measure) -> None:
 
 def list_measures() -> list[str]:
     """Return the sorted names of the registered set and item measures."""
-    return sorted([*MEASURES, *ITEM_MEASURES])
+    return sorted([*MEASURES, *ITEM_MEASURES, *EXTENDED_MEASURES])
