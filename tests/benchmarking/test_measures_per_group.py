@@ -373,3 +373,97 @@ def test_per_group_preserves_first_unavailable_reason():
         "pearson is unavailable in 2 of 3 groups: "
         "pearson is undefined when the truth or the prediction is constant"
     )
+
+
+def _small_group_task(name, sizes, *, strata=None):
+    """Return a continuous task with distinct truths and one group per size."""
+    groups = np.repeat([f"g{i}" for i in range(len(sizes))], sizes).astype(object)
+    rng = np.random.default_rng(31)
+    truth = rng.permutation(len(groups)).astype(float)
+    task = Task(name, [f"i{i}" for i in range(len(groups))], truth, "continuous",
+                groups=groups, strata=strata)
+    return task, truth, groups
+
+
+def test_bootstrap_keeps_repeated_groups_separate():
+    task, truth, _ = _small_group_task("repeated_groups", (3,) * 12)
+    measure = per_group(top_k_concordance_measure(1))
+    result = summarize(_table(task, truth, [measure]), primary=Primary(measure.name),
+                       n_boot=200, n_permutations=0)
+    row = _row(result, measure.name)
+    assert row["value"] == pytest.approx(1.0)
+    assert row["ci_low"] == pytest.approx(1.0)
+    assert row["ci_high"] == pytest.approx(1.0)
+
+
+def test_stratum_bootstrap_keeps_repeated_groups_separate():
+    sizes = (4,) * 12
+    strata = np.tile(["s0", "s0", "s1", "s1"], len(sizes)).astype(object)
+    task, truth, _ = _small_group_task("repeated_groups_strata", sizes, strata=strata)
+    measure = per_group(top_k_concordance_measure(1))
+    result = summarize(_table(task, truth, [measure]), primary=Primary(measure.name),
+                       n_boot=200, n_permutations=0, by_stratum=True)
+    for label in ("all", "s0", "s1"):
+        row = _row(result, measure.name, stratum=label)
+        assert row["value"] == pytest.approx(1.0)
+        assert row["ci_low"] == pytest.approx(1.0)
+        assert row["ci_high"] == pytest.approx(1.0)
+
+
+def test_single_item_stratum_does_not_abort_the_summary():
+    rng = np.random.default_rng(32)
+    strata = np.array(["large"] * 20 + ["single"], dtype=object)
+    truth = rng.normal(size=21)
+    task = Task("single_item_stratum", [f"i{i}" for i in range(21)], truth, "continuous",
+                strata=strata)
+    measure = top_k_concordance_measure(3)
+    result = summarize(_table(task, truth, [measure]), primary=Primary(measure.name),
+                       n_boot=0, n_permutations=0, by_stratum=True)
+    assert _row(result, measure.name)["chance"] == pytest.approx(7 / 63)
+    assert _row(result, measure.name, stratum="large")["chance"] == pytest.approx(7 / 60)
+    row = _row(result, measure.name, stratum="single")
+    assert row["status"] == "unavailable"
+    assert row["chance"] is None
+
+
+@pytest.mark.parametrize("sizes,expected", [
+    ((3,) * 12, 1 / 3),
+    ((2, 4) * 6, (2 * (3 / 6) + 4 * (3 / 12)) / 6),
+])
+def test_per_group_chance_is_computed_within_groups(sizes, expected):
+    task, truth, _ = _small_group_task("grouped_chance", sizes)
+    measure = per_group(top_k_concordance_measure(1))
+    constant = np.zeros(len(truth))
+    result = summarize(_table(task, constant, [measure]), primary=Primary(measure.name),
+                       n_boot=0, n_permutations=0)
+    row = _row(result, measure.name)
+    assert row["value"] == pytest.approx(expected)
+    assert row["chance"] == pytest.approx(expected)
+
+
+def test_per_group_chance_is_unavailable_with_a_single_item_group():
+    task, truth, _ = _small_group_task("grouped_chance_single", (3,) * 11 + (1,))
+    measure = per_group(top_k_concordance_measure(1))
+    result = summarize(_table(task, truth, [measure]), primary=Primary(measure.name),
+                       n_boot=0, n_permutations=0)
+    row = _row(result, measure.name)
+    assert row["status"] == "unavailable"
+    assert row["chance"] is None
+
+
+def test_summary_builds_the_item_lookup_a_bounded_number_of_times(monkeypatch):
+    def count_lookups(n_items):
+        sizes = (n_items // 12,) * 12
+        strata = np.tile(["s0", "s1"], n_items // 2).astype(object)
+        task, truth, _ = _small_group_task(f"lookup_{n_items}", sizes, strata=strata)
+        table = _table(task, truth, [per_group("pearson"), per_group("pearson", by="strata")])
+        calls = []
+        original = Task.index.fget
+        monkeypatch.setattr(Task, "index", property(
+            lambda self: calls.append(1) or original(self)))
+        summarize(table, primary=Primary("pearson_per_group"), n_boot=0,
+                  n_permutations=19, by_stratum=True)
+        monkeypatch.undo()
+        return len(calls)
+
+    assert count_lookups(240) == count_lookups(120)

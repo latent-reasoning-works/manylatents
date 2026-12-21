@@ -481,6 +481,20 @@ def _scored_positions(split):
     return split.scored_positions(split.seeds[0]) if split.design.unavailable is None else None
 
 
+def _scored_task_rows(task, split):
+    """Return the task row of each scored item, building the item lookup once.
+
+    Args:
+        task: Task that holds the items.
+        split: Split defining the scored item order of the first seed.
+
+    Returns:
+        Integer task positions in scored-item order.
+    """
+    index = task.index
+    return np.array([index[item] for item in split.scored_items(split.seeds[0])], dtype=np.intp)
+
+
 def _item_arrays(table, task, pred, measure, split):
     """Align item values and validity flags with each seed's scored items.
 
@@ -562,7 +576,98 @@ def _set_value(measure, y_true, y_pred, keys):
     return measure.fn(y_true, y_pred, keys)
 
 
-def _selection_statistic(measure, arrays, y_scored, per_seed, s_rows, keys):
+def _chance_value(measure, y_true, keys):
+    """Compute chance within the same keys and with the same weights as the value.
+
+    Args:
+        measure: Measure with an optional chance function and within setting.
+        y_true: Selected truth vector.
+        keys: Aligned group or stratum keys, or None.
+
+    Returns:
+        Chance weighted by row count, or None if any required chance is unavailable.
+    """
+    if measure.chance is None:
+        return None
+    try:
+        if measure.within is None:
+            return measure.chance(y_true)
+        if keys is None:
+            return None
+        rows_by_key = {}
+        for row, key in enumerate(keys):
+            rows_by_key.setdefault(key, []).append(row)
+        if not rows_by_key:
+            return None
+        total = 0.0
+        for rows in rows_by_key.values():
+            chance = measure.chance(y_true[rows])
+            if chance is None:
+                return None
+            total += len(rows) * chance
+        return float(total / len(y_true))
+    except MeasurementUnavailable:
+        return None
+
+
+def _bootstrap_key_codes(keys, groups):
+    """Encode keys and identify keys contained in one bootstrap group.
+
+    Args:
+        keys: Group or stratum keys in scored-item order, or None.
+        groups: Bootstrap group codes in scored-item order, or None for row sampling.
+
+    Returns:
+        Integer key codes, a boolean mask of rows with nested keys, and the number of
+        codes. A key is nested when all its scored rows belong to one bootstrap group.
+        Absent keys return two None values and a zero count.
+    """
+    if keys is None:
+        return None, None, 0
+    codes = {}
+    key_codes = np.fromiter(
+        (codes.setdefault(key, len(codes)) for key in keys), dtype=np.intp, count=len(keys),
+    )
+    n_codes = len(codes)
+    nested = np.zeros(len(keys), dtype=bool)
+    if groups is not None:
+        minimum = np.full(n_codes, len(groups), dtype=np.intp)
+        maximum = np.full(n_codes, -1, dtype=np.intp)
+        np.minimum.at(minimum, key_codes, groups)
+        np.maximum.at(maximum, key_codes, groups)
+        nested = (minimum == maximum)[key_codes]
+    return key_codes, nested, n_codes
+
+
+def _resampled_keys(key_codes, nested, n_codes, idx):
+    """Give repeated copies of nested keys distinct integer codes.
+
+    Args:
+        key_codes: Integer key codes in scored-item order, or None.
+        nested: Boolean mask of scored rows whose keys belong to one bootstrap group.
+        n_codes: Number of distinct original keys.
+        idx: Resampled row indices in draw order.
+
+    Returns:
+        Resampled key codes, or None without keys. Keys spanning bootstrap groups
+        retain their codes. Row sampling retains the original grouping.
+    """
+    if key_codes is None:
+        return None
+    if not np.any(nested) or len(idx) == 0:
+        return key_codes[idx]
+    order = np.argsort(idx, kind="stable")
+    sorted_rows = idx[order]
+    positions = np.arange(len(idx))
+    starts = np.r_[True, sorted_rows[1:] != sorted_rows[:-1]]
+    offsets = np.maximum.accumulate(np.where(starts, positions, 0))
+    occurrence = np.empty(len(idx), dtype=np.intp)
+    occurrence[order] = positions - offsets
+    return key_codes[idx] + n_codes * occurrence * nested[idx]
+
+
+def _selection_statistic(measure, arrays, y_scored, per_seed, s_rows,
+                         key_codes, nested, n_codes):
     """Return a bootstrap statistic on the shared draw, restricted to a stratum.
 
     Args:
@@ -571,7 +676,9 @@ def _selection_statistic(measure, arrays, y_scored, per_seed, s_rows, keys):
         y_scored: Truths of the scored items, for a set measure.
         per_seed: Seed predictions in scored-item order, for a set measure.
         s_rows: Positions of the stratum's scored items, or None for the stratum ``all``.
-        keys: Group or stratum keys in scored-item order, or None.
+        key_codes: Integer key codes in scored-item order, or None.
+        nested: Boolean mask of scored rows whose keys belong to one bootstrap group.
+        n_codes: Number of distinct original keys.
 
     Returns:
         A callable that maps resample rows to the statistic. A stratum keeps the order and the
@@ -584,9 +691,9 @@ def _selection_statistic(measure, arrays, y_scored, per_seed, s_rows, keys):
             raise MeasurementUnavailable("empty stratum")
         if measure.level == "item":
             return _item_stat(arrays, sel, measure.missing_value)
+        keys = _resampled_keys(key_codes, nested, n_codes, sel)
         return float(np.mean([
-            _set_value(measure, y_scored[sel], sp.values[sel],
-                       keys[sel] if keys is not None else None)
+            _set_value(measure, y_scored[sel], sp.values[sel], keys)
             for sp in per_seed
         ]))
 
@@ -618,11 +725,13 @@ def _value_rows(table, *, primary, n_boot, alpha, margin,
             design.groups is not None and scored is not None
         ) else None
         n_groups = len(np.unique(groups)) if groups is not None else design.n_groups
+        scored_rows = _scored_task_rows(task, split) if scored is not None else None
         boot = None
         if n_boot > 0 and design.unavailable is None:
             boot = draw_bootstrap(
                 len(scored), groups, n_boot, rng_for(seeds[0], task.name, 0),
             )
+        bootstrap_keys = {}
         for (task_name, _), pred in table.predictions.items():
             if task_name != task.name:
                 continue
@@ -636,16 +745,17 @@ def _value_rows(table, *, primary, n_boot, alpha, margin,
                 if task.kind not in measure.kinds:
                     continue
                 task_keys = getattr(task, measure.within) if measure.within is not None else None
-                keys = (np.array([
-                    task_keys[task.index[item]] for item in split.scored_items(seeds[0])
-                ], dtype=object) if task_keys is not None and scored is not None else None)
+                keys = (task_keys[scored_rows]
+                        if task_keys is not None and scored_rows is not None else None)
+                if boot is not None:
+                    if measure.name not in bootstrap_keys:
+                        bootstrap_keys[measure.name] = _bootstrap_key_codes(keys, groups)
+                    key_codes, nested, n_codes = bootstrap_keys[measure.name]
                 arrays = (_item_arrays(table, task, pred, measure, split)
                           if measure.level == "item" and pred.error is None else None)
                 selections = [("all", np.arange(len(scored)) if scored is not None else None)]
                 if by_stratum and task.strata is not None and scored is not None:
-                    scored_strata = np.array([
-                        task.strata[task.index[item]] for item in split.scored_items(seeds[0])
-                    ], dtype=object)
+                    scored_strata = task.strata[scored_rows]
                     selections.extend((label, np.flatnonzero(scored_strata == label))
                                       for label in sorted(set(scored_strata)))
                 for selection, (label, rows) in enumerate(selections):
@@ -699,25 +809,30 @@ def _value_rows(table, *, primary, n_boot, alpha, margin,
                                 try:
                                     if measure.level == "set" and not is_stratum:
                                         stats = resampled(
-                                            lambda idx, measure=measure, y=y_scored, keys=keys,
+                                            lambda idx, measure=measure, y=y_scored,
+                                            key_codes=key_codes, nested=nested, n_codes=n_codes,
                                             per_seed=pred.per_seed: float(np.mean([
                                                 _set_value(measure, y[idx], sp.values[idx],
-                                                           keys[idx] if keys is not None else None)
+                                                           _resampled_keys(
+                                                               key_codes, nested, n_codes, idx))
                                                 for sp in per_seed
                                             ])), boot,
                                         )
                                     else:
                                         stats = resampled(_selection_statistic(
                                             measure, arrays, y_scored, pred.per_seed,
-                                            rows if is_stratum else None, keys,
+                                            rows if is_stratum else None,
+                                            key_codes, nested, n_codes,
                                         ), boot)
                                     ci_low, ci_high, se = percentile_interval(stats)
                                 except MeasurementUnavailable as exc:
                                     ci_low = ci_high = se = stats = None
                                     interval_parts.append(f"unavailable: {exc}")
-                    chance = (measure.chance(y_scored[rows] if is_stratum else y_scored)
-                              if design.unavailable is None and measure.chance is not None
-                              else None)
+                    chance = (_chance_value(
+                        measure, y_scored[rows] if is_stratum and y_scored is not None
+                        else y_scored,
+                        keys[rows] if is_stratum and keys is not None else keys,
+                    ) if design.unavailable is None else None)
                     marked = primary.marks(kind=task.kind, measure=measure.name,
                                            model=pred.model, reader=meta.get("reader"),
                                            stratum=label)
@@ -848,9 +963,8 @@ def _summary_null_fields(table, pred, row, split, plan, plan_error, n_permutatio
     measure = table.measures[row["measure"]]
     task = table.tasks[row["target"]]
     task_keys = getattr(task, measure.within) if measure.within is not None else None
-    keys = (np.array([
-        task_keys[task.index[item]] for item in split.scored_items(split.seeds[0])
-    ], dtype=object) if task_keys is not None and scored is not None else None)
+    keys = (task_keys[_scored_task_rows(task, split)]
+            if task_keys is not None and scored is not None else None)
     if n_permutations == 0:
         fields["null_note"] = "null_off"
     elif measure.level == "item" and measure.fn is None:

@@ -54,7 +54,8 @@ class Measure:
 
     The argument order of ``fn`` is ``(y_true, y_pred)`` for a set measure and
     ``(truth, prediction)`` for an item measure. With ``within``, a set measure also takes
-    an aligned vector of group or stratum keys. ``chance`` takes ``y_true``.
+    an aligned vector of group or stratum keys. ``chance`` takes only ``y_true``;
+    with ``within``, the summary applies it within each key and weights it by row count.
     """
 
     name: str
@@ -532,6 +533,7 @@ def per_group(base: str | Measure, *, by: str = "groups", name: str | None = Non
     Returns:
         The registered measure, reusing the object for the same base name, by, and name.
         Continuous measures retain the base chance function; other kinds have no chance.
+        The summary applies the chance function within each key and weights it by row count.
 
     Raises:
         ValueError: The base or by is invalid, or the name has another definition.
