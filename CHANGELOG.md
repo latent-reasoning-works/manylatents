@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the fitted graph and membership. The `_vietoris_rips` default remains `max_dim=2`.
 
 ### Added
+- `scaled_scores` scales each producer between a named baseline and ceiling, with paired
+  bootstrap intervals for set, item, and external measures, including lower-is-better measures.
 - `group_holdout_split` for whole-group holdouts, `group_leakage` to report labels on both sides,
   and `holdout_split(..., disjoint_groups=True)` to refuse groups on both sides of a holdout.
 - `Measure.within` and `per_group` for set measures averaged by group or stratum size,

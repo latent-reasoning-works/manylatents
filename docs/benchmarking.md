@@ -849,6 +849,58 @@ print(comparisons[
 ])
 ```
 
+### Scores scaled between a baseline and a ceiling
+
+`scaled_scores` expresses each producer's value relative to two named producers in a score table.
+The baseline producer defines 0. The ceiling producer defines 1 and must have a strictly better
+value in the direction of the measure. For each task and stratum, the formula is:
+
+```text
+scaled = (value - baseline_value) / (ceiling_value - baseline_value)
+```
+
+The scaled score is always higher-is-better, including for a distance or loss where lower values
+are better. Values are not clipped to the range from 0 to 1. For example, mean distances of 10 for
+`control`, 2 for `replicate`, and 6 for `model` give a scaled score of 0.5 for `model`.
+For a table containing the external measure `wasserstein_distance`, use:
+
+```python
+from manylatents.benchmarking.scaled import scaled_scores
+
+scaled = scaled_scores(
+    table, measure="wasserstein_distance", baseline="control", ceiling="replicate",
+    n_boot=1000,
+)
+```
+
+The function accepts set measures, item measures, and external measures. It returns one dict per
+producer and task, including the baseline and ceiling. Set `by_stratum=True` to also return each
+stratum with its own baseline and ceiling values.
+
+The interval uses the same paired bootstrap draws as `summarize`. Each draw applies the formula
+to the three resampled values. The interval endpoints are the 2.5th and 97.5th percentiles;
+`se` is the sample standard deviation. Available intervals for the baseline and ceiling have
+zero width. With `n_boot=0`, the interval fields are `None` and the note is `interval_off`.
+Otherwise, `n_boot` must be at least 10.
+
+A scaled score has `status="unavailable"` and `scaled=None` in three cases:
+
+- The task or stratum has no row for the baseline or ceiling. The note names the missing row.
+- The producer, baseline, or ceiling row is unavailable. The note names the role and its reason.
+- The ceiling is not strictly better than the baseline. The note is
+  `the ceiling is not better than the baseline`.
+
+A missing bootstrap vector leaves the scaled score available but the interval fields `None`.
+If any resampled denominator is zero or has the opposite sign to the observed denominator,
+the interval fields are also `None`. The note reports
+`interval unavailable: the denominator changes sign or is zero in <k> of <n> resamples`.
+The scaled score stays available.
+
+This function gives an interval and no null and no decision. When an interval is available,
+`ci_low > 0` places the producer above the baseline on the scaled score. Each returned dict is
+separate from the result table; it is not a row of that table. Unknown measure or producer names,
+equal baseline and ceiling names, and invalid bootstrap counts raise `ValueError`.
+
 ## The null and the decision
 
 The reader procedure below is the default used by `run_benchmark`.
@@ -1168,5 +1220,6 @@ no built-in step densifies it.
 | Folds on object tasks | Use holdout or external splits. |
 | Permutation null on object truths | No permutation plan in v0.1. |
 | Decision on a lower-is-better primary | Use reported rows or a higher-is-better success rule. |
+| Decision on a scaled score | `scaled_scores` gives an interval; the result rows and comparisons hold no scaled score. |
 | GPU readers | The built-in readers run on the CPU. |
 | Geometry metrics in this table | The registry metrics stay in `evaluate()`. See [Metrics](metrics.md). |

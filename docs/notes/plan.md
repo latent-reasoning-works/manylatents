@@ -7,6 +7,14 @@ Each session or pull request adds its lines under today's date, as the work happ
 A line with none of these is still open.
 
 ```
+2026-12-21
+* new set measures: pearson, auroc, average_precision, adjusted_rand_index,
+  normalized_mutual_information, top_k_concordance; extended_measures registry.
+* measures within groups: per_group and measure.within, with shared bootstrap draws.
+* group_holdout_split and group_leakage; holdout_split can require disjoint groups.
+* scaled_scores: named baseline and ceiling, paired intervals, set and item measures.
+* tests/benchmarking: 525 passed.
+
 2026-11-27
 * manylatents.evals is manylatents.benchmarking: tasks, splits, producers, scores, stats, suite, sources.
   rows identical to the frozen golden rows (29 checks). 404 benchmarking tests. full suite 2285 pass,
