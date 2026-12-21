@@ -1,5 +1,6 @@
 """Tests for added set measures and their use by the existing statistics."""
 from functools import partial
+from itertools import permutations, product
 
 import numpy as np
 import pandas as pd
@@ -127,8 +128,114 @@ def test_top_k_concordance_examples_and_ties():
         truth, prediction, k=6,
     )
     assert top_k_concordance([1, 1, 0], [0, 1, 1], k=2) == pytest.approx(1 / 3)
+    assert top_k_concordance([1, 1, 0], [1, 1, 0], k=2) == pytest.approx(5 / 6)
+    assert top_k_concordance([1, 1, 0], [1, 0, 1], k=2) == pytest.approx(1 / 2)
     with pytest.raises(MeasurementUnavailable):
         top_k_concordance([1.0], [1.0], k=1)
+
+
+def _prefix_concordance(truth_order, prediction_order, k):
+    """Count prefix intersections directly for two item orders."""
+    cutoff = min(k, len(truth_order))
+    total = sum(len(set(truth_order[:j]) & set(prediction_order[:j]))
+                for j in range(1, cutoff + 1))
+    return total / (cutoff * (cutoff + 1) / 2)
+
+
+@pytest.mark.parametrize("n_items,k", [(2, 1), (6, 3), (17, 8), (30, 50), (300, 50)])
+@pytest.mark.parametrize("shuffled", [False, True])
+def test_constant_top_k_concordance_equals_chance(n_items, k, shuffled):
+    truth = np.arange(n_items, 0, -1, dtype=float)
+    if shuffled:
+        truth = np.random.default_rng(40).permutation(truth)
+    expected = (2 * min(k, n_items) + 1) / (3 * n_items)
+    assert top_k_concordance(truth, np.ones(n_items), k=k) == pytest.approx(
+        expected, rel=0, abs=1e-12,
+    )
+
+
+def test_top_k_concordance_matches_untied_prefix_counts():
+    rng = np.random.default_rng(41)
+    for _ in range(500):
+        n_items = int(rng.integers(2, 50))
+        truth, prediction = rng.normal(size=(2, n_items))
+        k = int(rng.integers(1, n_items + 10))
+        expected = _prefix_concordance(np.argsort(-truth), np.argsort(-prediction), k)
+        assert top_k_concordance(truth, prediction, k=k) == expected
+
+
+@pytest.mark.parametrize("k", [1, 2, 4, 6, 9])
+def test_top_k_concordance_averages_all_orders_of_tied_blocks(k):
+    truth = np.array([6, 3, 5, 2, 4, 1])
+    prediction = np.array([2, 1, 2, 1, 2, 1])
+    orders = [first + second for first, second in product(
+        permutations([0, 2, 4]), permutations([1, 3, 5]),
+    )]
+    expected = np.mean([
+        _prefix_concordance(np.argsort(-truth), order, k) for order in orders
+    ])
+    assert top_k_concordance(truth, prediction, k=k) == pytest.approx(
+        expected, rel=0, abs=1e-12,
+    )
+
+
+def test_top_k_concordance_preserves_item_permutations_and_increasing_transforms():
+    rng = np.random.default_rng(42)
+    truth = np.arange(40.0)
+    prediction = rng.integers(0, 4, size=40)
+    expected = top_k_concordance(truth, prediction, k=12)
+    for _ in range(20):
+        order = rng.permutation(40)
+        assert top_k_concordance(truth[order], prediction[order], k=12) == pytest.approx(
+            expected, rel=0, abs=1e-12,
+        )
+    assert top_k_concordance(truth, np.exp(prediction), k=12) == expected
+
+
+def test_top_k_concordance_constant_prediction_is_not_above_null():
+    rng = np.random.default_rng(43)
+    truth = np.r_[rng.uniform(2, 3, 40), rng.uniform(0, 1, 260)]
+    task = Task("ordered_evidence", [f"i{i}" for i in range(300)], truth, "continuous")
+    measure = top_k_concordance_measure(50)
+    table = score(task, external_split(task), [
+        _given(task, "constant", np.ones(300)),
+        _given(task, "informative", truth + rng.normal(scale=0.01, size=300)),
+    ], [measure])
+    result = summarize(table, primary=Primary("top_50_concordance"),
+                       n_boot=200, n_permutations=99)
+    rows = {row["producer"]: row for row in result.rows}
+    assert rows["constant"]["value"] == pytest.approx(rows["constant"]["chance"], abs=1e-12)
+    assert rows["constant"]["p_value"] == 1.0
+    assert rows["constant"]["decision"] == "not_above_null"
+    assert rows["informative"]["decision"] == "above_null"
+
+
+def test_top_k_factory_name_resolves_on_demand(monkeypatch):
+    monkeypatch.delitem(EXTENDED_MEASURES, "top_7_concordance", raising=False)
+    assert "top_7_concordance" not in list_measures()
+    measure = get_measure("top_7_concordance")
+    assert measure is top_k_concordance_measure(7)
+    assert "top_7_concordance" in list_measures()
+
+
+@pytest.mark.parametrize("name", [
+    "top_0_concordance", "top_07_concordance", "top_k_concordance",
+])
+def test_invalid_top_k_factory_names_remain_unknown(name):
+    with pytest.raises(KeyError, match="unknown measure"):
+        get_measure(name)
+
+
+def test_top_k_table_resolves_factory_name_after_registry_removal(tmp_path, monkeypatch):
+    task, informative, _ = _ranking_task()
+    measure = top_k_concordance_measure(7)
+    table = score(task, external_split(task), [_given(task, "informative", informative)],
+                  [measure])
+    table.write(tmp_path / "scores")
+    monkeypatch.delitem(EXTENDED_MEASURES, measure.name)
+    restored = ScoreTable.read(tmp_path / "scores")
+    assert restored.measures[measure.name] is top_k_concordance_measure(7)
+    pd.testing.assert_frame_equal(restored.rows, table.rows, check_dtype=False)
 
 
 @pytest.mark.parametrize("k", [0, -1, 1.5, "2", True, np.bool_(True)])

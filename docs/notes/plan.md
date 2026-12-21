@@ -14,6 +14,9 @@ A line with none of these is still open.
 * group_holdout_split and group_leakage; holdout_split can require disjoint groups.
 * scaled_scores: named baseline and ceiling, paired intervals, set and item measures.
 * tests/benchmarking: 525 passed.
+* review: a primary measure within strata keeps each truth in its stratum for the null
+  (within_strata, groups_within_strata); top_k_concordance averages tied predictions;
+  get_measure resolves default factory names. tests/benchmarking: 594 passed.
 
 2026-11-27
 * manylatents.evals is manylatents.benchmarking: tasks, splits, producers, scores, stats, suite, sources.

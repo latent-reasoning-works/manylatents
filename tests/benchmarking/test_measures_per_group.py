@@ -1,5 +1,6 @@
 """Measures within groups and strata, with shared bootstrap draws and permutations."""
 import json
+from time import perf_counter
 
 import numpy as np
 import pytest
@@ -9,9 +10,11 @@ from manylatents.benchmarking.measures import (
     EXTENDED_MEASURES,
     MEASURES,
     Measure,
+    _PER_GROUP_DEFINITIONS,
     get_measure,
     pearson,
     per_group,
+    top_k_concordance_measure,
 )
 from manylatents.benchmarking.producers import GivenPredictions
 from manylatents.benchmarking.resample import draw_bootstrap
@@ -203,7 +206,7 @@ def test_crossed_strata_summary_and_shared_interval():
                        n_permutations=99, by_stratum=True)
     row = _row(result, measure.name)
     assert row["value"] == pytest.approx(_weighted_pearson(truth, prediction, strata))
-    assert row["null_unit"] == "within_groups"
+    assert row["null_unit"] == "groups_within_strata"
     group_codes = np.unique(groups, return_inverse=True)[1]
     boot = draw_bootstrap(200, group_codes, 200, rng_for(0, "crossed", 0))
     for label in ("all", *np.unique(strata)):
@@ -276,5 +279,97 @@ def test_group_measure_file_round_trip(tmp_path, monkeypatch):
         "name", "level", "kinds", "higher_is_better", "aggregate", "missing_value", "fn_is_none",
     }
     monkeypatch.delitem(EXTENDED_MEASURES, measure.name)
-    with pytest.raises(ValueError, match="measure 'pearson_per_group' is not registered"):
-        ScoreTable.read(directory)
+    restored = ScoreTable.read(directory)
+    assert restored.measures[measure.name].within == "groups"
+
+
+@pytest.mark.parametrize("base,by,name", [
+    ("spearman", "groups", "spearman_per_group"),
+    ("r2", "strata", "r2_per_stratum"),
+])
+def test_per_group_default_names_resolve_on_demand(monkeypatch, base, by, name):
+    monkeypatch.delitem(EXTENDED_MEASURES, name, raising=False)
+    monkeypatch.delitem(_PER_GROUP_DEFINITIONS, name, raising=False)
+    measure = get_measure(name)
+    assert measure is per_group(base, by=by)
+    assert measure.within == by
+
+
+@pytest.mark.parametrize("name", [
+    "nonsense_per_group", "absolute_error_per_group", "pearson_per_group_per_stratum",
+])
+def test_invalid_per_group_factory_names_remain_unknown(name):
+    with pytest.raises(KeyError, match="unknown measure"):
+        get_measure(name)
+
+
+def test_per_stratum_table_resolves_factory_name_after_registry_removal(tmp_path, monkeypatch):
+    truth, prediction, _, strata = _group_data()
+    task = Task("stored_strata", [f"i{i}" for i in range(len(truth))], truth,
+                "continuous", strata=strata)
+    measure = per_group("pearson", by="strata")
+    table = _table(task, prediction, [measure])
+    table.write(tmp_path / "scores")
+    monkeypatch.delitem(EXTENDED_MEASURES, measure.name)
+    monkeypatch.delitem(_PER_GROUP_DEFINITIONS, measure.name)
+    restored = ScoreTable.read(tmp_path / "scores")
+    assert restored.measures[measure.name] is per_group("pearson", by="strata")
+    result = summarize(restored, primary=Primary(measure.name), n_boot=0, n_permutations=0)
+    assert _row(result, measure.name)["value"] == pytest.approx(
+        _weighted_pearson(truth, prediction, strata), rel=0, abs=1e-12,
+    )
+
+
+def test_registered_factory_name_wins(monkeypatch):
+    name = "spearman_per_group"
+    custom = Measure(name, "set", frozenset({"continuous"}), True, pearson)
+    monkeypatch.setitem(EXTENDED_MEASURES, name, custom)
+    assert get_measure(name) is custom
+
+
+def test_per_group_large_input_groups_once():
+    rng = np.random.default_rng(44)
+    n_keys, group_size = 2000, 100
+    truth = rng.normal(size=(n_keys, group_size))
+    prediction = truth + rng.normal(size=truth.shape)
+    centered_truth = truth - truth.mean(axis=1, keepdims=True)
+    centered_prediction = prediction - prediction.mean(axis=1, keepdims=True)
+    expected = np.mean(
+        np.sum(centered_truth * centered_prediction, axis=1)
+        / np.sqrt(np.sum(centered_truth ** 2, axis=1)
+                  * np.sum(centered_prediction ** 2, axis=1))
+    )
+    order = rng.permutation(truth.size)
+    keys = np.repeat([f"group_{i}" for i in range(n_keys)], group_size).astype(object)[order]
+    truth, prediction = truth.ravel()[order], prediction.ravel()[order]
+    measure = per_group("pearson")
+    start = perf_counter()
+    value = measure.fn(truth, prediction, keys)
+    elapsed = perf_counter() - start
+    assert value == pytest.approx(expected, rel=0, abs=1e-12)
+    assert elapsed < 2.0, f"grouping took {elapsed:.3f} seconds"
+
+
+def test_per_group_preserves_mixed_keys_and_row_order():
+    keys = np.array(["z", 2, "z", 2.0, "a", "a", "z"], dtype=object)
+    truth = np.ones(7)
+    prediction = np.array([3, 1, 2, 2, 2, 1, 1], dtype=float)
+    base = top_k_concordance_measure(3)
+    expected = sum(np.count_nonzero(keys == key) * base.fn(
+        truth[keys == key], prediction[keys == key],
+    ) for key in dict.fromkeys(keys)) / len(keys)
+    assert per_group(base).fn(truth, prediction, keys) == pytest.approx(
+        expected, rel=0, abs=1e-12,
+    )
+
+
+def test_per_group_preserves_first_unavailable_reason():
+    truth = np.array([1.0, np.nan, 1.0, 2.0, 2.0, 4.0])
+    prediction = np.arange(6.0)
+    keys = np.array(["z", 2, "z", 2, "a", "a"], dtype=object)
+    with pytest.raises(MeasurementUnavailable) as error:
+        per_group("pearson").fn(truth, prediction, keys)
+    assert str(error.value) == (
+        "pearson is unavailable in 2 of 3 groups: "
+        "pearson is undefined when the truth or the prediction is constant"
+    )

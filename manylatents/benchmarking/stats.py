@@ -23,6 +23,7 @@ from manylatents.benchmarking.null import (
     null_summary,
     p_value,
     plan_permutations,
+    plan_stratum_permutations,
 )
 from manylatents.benchmarking.readers import holdout_knn_predict, knn_predict, reader_params
 from manylatents.benchmarking.resample import (
@@ -1046,18 +1047,26 @@ def summarize(table, *, primary, n_boot=1000, n_permutations=99, alpha=0.05, mar
         design = split.design
         plan = plan_error = fixed_plan = fixed_plan_error = None
         if n_permutations > 0 and design.unavailable is None and task.kind != "object":
+            measure = table.measures.get(primary.measure_for(task.kind))
+            within_strata = (measure is not None and task.kind in measure.kinds
+                             and measure.within == "strata" and task.strata is not None)
+            planner = plan_stratum_permutations if within_strata else plan_permutations
+            strata = _regroup(task.strata[design.rows]) if within_strata else None
+            strata_args = (strata,) if within_strata else ()
             try:
-                plan = plan_permutations(
-                    design.y, design.groups, n_permutations, rng_for(split.seeds[0], task.name, 1),
+                plan = planner(
+                    design.y, *strata_args, design.groups, n_permutations,
+                    rng_for(split.seeds[0], task.name, 1),
                 )
             except MeasurementUnavailable as exc:
                 plan_error = str(exc)
             if split.kind == "holdout":
                 scored = _scored_positions(split)
                 groups = _regroup(design.groups[scored]) if design.groups is not None else None
+                strata_args = (_regroup(strata[scored]),) if within_strata else ()
                 try:
-                    fixed_plan = plan_permutations(
-                        design.y[scored], groups, n_permutations,
+                    fixed_plan = planner(
+                        design.y[scored], *strata_args, groups, n_permutations,
                         rng_for(split.seeds[0], task.name, 1),
                     )
                 except MeasurementUnavailable as exc:
@@ -1151,7 +1160,8 @@ def build_summary_manifest(table, *, arguments, plans, protocol) -> dict:
         "schemas": {"row": ROW_SCHEMA, "comparison": COMPARISON_SCHEMA,
                     "manifest": MANIFEST_SCHEMA, "score": SCORE_SCHEMA},
         "benchmark_id": None, "module_version": MODULE_VERSION, "anonymized": False,
-        "versions": _versions(), "provenance": _provenance(), "arguments": arguments, "tasks": tasks,
+        "versions": _versions(), "provenance": _provenance(), "arguments": arguments,
+        "tasks": tasks,
         "producers": list(producers.values()), "protocol_id": protocol,
     })
     keys = ("module_version", "arguments", "tasks", "producers", "protocol_id")

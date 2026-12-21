@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
@@ -414,7 +415,9 @@ def _validated_k(k: int) -> int:
 def top_k_concordance(y_true: np.ndarray, y_pred: np.ndarray, *, k: int) -> float:
     """Return normalized overlap summed over the first k prefixes of two descending rankings.
 
-    Ties follow item order. The cutoff is capped at the item count.
+    Truth ties follow item order. Prediction ties are averaged over every order within
+    each tied block. A constant prediction scores the chance level (2K + 1) / (3n).
+    The cutoff is capped at the item count.
 
     Args:
         y_true: Reference evidence scores, 1-D; larger means more evidence.
@@ -422,8 +425,8 @@ def top_k_concordance(y_true: np.ndarray, y_pred: np.ndarray, *, k: int) -> floa
         k: Integer cutoff of at least 1.
 
     Returns:
-        The sum of prefix intersections divided by K (K + 1) / 2, where K = min(k, n)
-        and n is the item count, as a Python float in [0, 1].
+        The expected sum of prefix intersections divided by K (K + 1) / 2, where
+        K = min(k, n) and n is the item count, as a Python float in [0, 1].
 
     Raises:
         ValueError: The inputs are not 1-D, differ in length, or k is invalid.
@@ -435,15 +438,22 @@ def top_k_concordance(y_true: np.ndarray, y_pred: np.ndarray, *, k: int) -> floa
         raise MeasurementUnavailable("fewer than 2 items")
     cutoff = min(k, truth.size)
     truth_order = np.argsort(-truth, kind="stable")[:cutoff]
-    prediction_order = np.argsort(-prediction, kind="stable")[:cutoff]
-    truth_seen, prediction_seen = set(), set()
-    intersection = total = 0
-    for truth_item, prediction_item in zip(truth_order, prediction_order, strict=True):
-        truth_seen.add(truth_item)
-        intersection += int(truth_item in prediction_seen)
-        prediction_seen.add(prediction_item)
-        intersection += int(prediction_item in truth_seen)
-        total += intersection
+    prediction_order = np.argsort(-prediction, kind="stable")
+    sorted_prediction = prediction[prediction_order]
+    starts = np.r_[0, np.flatnonzero(sorted_prediction[1:] != sorted_prediction[:-1]) + 1]
+    sizes = np.diff(np.r_[starts, truth.size])
+    prediction_ranks = np.empty(truth.size, dtype=np.intp)
+    prediction_ranks[prediction_order] = np.arange(truth.size)
+    blocks = np.searchsorted(starts, prediction_ranks[truth_order], side="right") - 1
+    starts, sizes = starts[blocks], sizes[blocks]
+    truth_prefixes = np.arange(1, cutoff + 1)
+    # Sum each item's linear inclusion probabilities, then its fully included prefixes.
+    first = np.maximum(truth_prefixes, starts + 1)
+    last = np.minimum(cutoff, starts + sizes)
+    counts = np.maximum(0, last - first + 1)
+    partial = counts * ((first - starts) + (last - starts)) / (2.0 * sizes)
+    full = np.maximum(0, cutoff - np.maximum(truth_prefixes, starts + sizes + 1) + 1)
+    total = np.sum(partial + full)
     return float(total / (cutoff * (cutoff + 1) / 2))
 
 
@@ -566,12 +576,18 @@ def per_group(base: str | Measure, *, by: str = "groups", name: str | None = Non
             raise ValueError("truth, prediction, and keys must be equal-length vectors")
         if truth.size == 0:
             raise MeasurementUnavailable("no rows to score")
-        distinct_keys = list(dict.fromkeys(keys))
+        key_codes = {}
+        codes = np.fromiter(
+            (key_codes.setdefault(key, len(key_codes)) for key in keys),
+            dtype=np.intp, count=keys.size,
+        )
+        positions = np.argsort(codes, kind="stable")
+        boundaries = np.r_[0, np.cumsum(np.bincount(codes))]
         total = 0.0
         unavailable = 0
         first_reason = None
-        for key in distinct_keys:
-            selected = keys == key
+        for start, stop in zip(boundaries[:-1], boundaries[1:], strict=True):
+            selected = positions[start:stop]
             try:
                 value = base.fn(truth[selected], prediction[selected])
             except MeasurementUnavailable as exc:
@@ -579,10 +595,10 @@ def per_group(base: str | Measure, *, by: str = "groups", name: str | None = Non
                 if first_reason is None:
                     first_reason = str(exc)
             else:
-                total += np.count_nonzero(selected) * value
+                total += (stop - start) * value
         if unavailable:
             raise MeasurementUnavailable(
-                f"{base.name} is unavailable in {unavailable} of {len(distinct_keys)} "
+                f"{base.name} is unavailable in {unavailable} of {len(key_codes)} "
                 f"groups: {first_reason}"
             )
         return float(total / truth.size)
@@ -719,10 +735,10 @@ ITEM_MEASURES: dict[str, Measure] = {
 
 
 def get_measure(name: str) -> Measure:
-    """Return a set or item measure by name.
+    """Return a set or item measure, resolving default factory names on demand.
 
     Args:
-        name: The registered measure name.
+        name: A registered measure name or a default factory name.
 
     Returns:
         The registered measure.
@@ -736,6 +752,15 @@ def get_measure(name: str) -> Measure:
         return ITEM_MEASURES[name]
     if name in EXTENDED_MEASURES:
         return EXTENDED_MEASURES[name]
+    try:
+        match = re.fullmatch(r"top_([1-9][0-9]*)_concordance", name)
+        if match is not None:
+            return top_k_concordance_measure(int(match[1]))
+        for suffix, by in (("_per_group", "groups"), ("_per_stratum", "strata")):
+            if name.endswith(suffix):
+                return per_group(get_measure(name[:-len(suffix)]), by=by)
+    except (KeyError, ValueError):
+        pass
     raise KeyError(f"unknown measure {name!r}; known: {', '.join(list_measures())}")
 
 

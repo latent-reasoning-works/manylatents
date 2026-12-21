@@ -456,11 +456,24 @@ larger prediction scores mean more positive. The positive rate is the share of t
 partition entropies. Codes are nonnegative integers. Their names are arbitrary; a predicted
 cluster need not have the name of a truth class.
 
+A bootstrap resample repeats items. A repeated item always shares both labels with its
+copy. For `adjusted_rand_index` and `normalized_mutual_information`, this shifts the interval
+above the value when agreement is near zero; the value can lie below `ci_low`.
+Read a difference between two producers from the paired interval of a comparison, where
+the shift mostly cancels.
+
+For `average_precision` on a `nuisance` task, the chance level is the positive rate of the
+scored items. That rate changes between resamples, so `ci_high` for a constant prediction
+lies above the chance level. With few positives, a prediction without information can
+therefore be `not_below_margin`.
+
 `top_k_concordance` sums the intersections of the two top-j sets for j = 1 through K, then
 divides by K(K + 1)/2. Here n is the item count, k is an integer of at least 1, and K = min(k, n).
-Evidence means one numeric score per item, with larger scores ranked first. Ties follow item
-order in both rankings. Equal top-K rankings give 1.0. Under a random ranking the expected
-intersection at j is j²/n, which gives the chance level in the table. Invalid k raises
+Evidence means one numeric score per item, with larger scores ranked first. Truth ties follow
+item order. Prediction ties are averaged over a uniformly random order within each tied
+block. A constant prediction scores the chance level in the table. Equal top-K rankings
+without prediction ties give 1.0. Under a random ranking the expected intersection at j is
+j²/n, which gives the same chance level. Invalid k raises
 `ValueError`. All six measures require nonempty vectors of equal length; continuous inputs
 must be finite.
 
@@ -538,7 +551,8 @@ The factory registers each measure in `EXTENDED_MEASURES`. Repeating the same ba
 `by`, and name returns the same object; a name with another definition raises `ValueError`.
 Direction and kinds come from the base. A continuous base retains its chance function,
 evaluated on the pooled truth; other kinds have no chance level.
-Call the factory in a reading process before `ScoreTable.read` restores a stored measure.
+Default factory names resolve on demand when `ScoreTable.read` restores a stored measure.
+A custom `name=` of `per_group` still needs the factory call in the reading process.
 Stored descriptions add `within` only for measures that use it.
 
 The interval uses the task's bootstrap, which samples whole groups when groups are present.
@@ -547,12 +561,31 @@ its weight. For unequal group sizes, the weight includes both group size and dra
 For `by="strata"` in a crossed design, each stratum's measure is computed again on the rows
 of the drawn groups. Without task groups, the bootstrap samples rows.
 
-The null is the distribution of values after permuting the truths. When truth varies within
-a task group, the null permutes truths inside each group and keeps what the items in that
-group share. It keeps the group and stratum keys fixed. For `by="groups"`, it tests the
-association inside a group. For `by="strata"` with task groups, it tests information specific
-to a stratum beyond the level of the group. If truth is constant within every group, the
-null permutes whole groups; without groups, it permutes rows.
+The null is the distribution of values after permuting the truths. For a primary measure
+with `by="strata"`, each truth stays in its stratum. A complete crossing has exactly one row
+for every pair of a group and a stratum over the rows of the plan.
+
+| Task | `null_unit` | What is permuted |
+|---|---|---|
+| Strata without groups | `within_strata` | Truths independently within each stratum. |
+| Strata and groups in a complete crossing | `groups_within_strata` | Whole groups, with one shared permutation of the groups across all strata. |
+| Strata and groups without a complete crossing | None | No null; `null_note` is `null unavailable: groups and strata are not completely crossed`, and the decision is `not_decidable`. |
+
+This null tests the association between prediction and truth across the items inside a
+stratum; with crossed groups, it tests that association across the groups. Moving whole
+groups together preserves what the strata of one group share. A holdout uses the scored
+rows for fixed predictions and all kept rows for a refit. Missing truths can break the
+complete crossing and make the null unavailable while the row keeps its value.
+
+Without task groups, the `within_strata` null treats the items of different strata as
+independent. When items of different strata share a unit, such as one cell measured on several
+features, give that unit as the task groups. Otherwise the null is too narrow, and a
+prediction without information is called `above_null` too often.
+
+The null of a `by="groups"` measure is unchanged. When truth varies within a task group,
+it permutes truths inside each group and tests the association inside a group. If truth is
+constant within every group, it permutes whole groups; without groups, it permutes rows.
+Group and stratum keys stay fixed.
 
 A constant prediction inside a group makes correlation undefined there. The whole measure
 is then unavailable, with the number of affected groups and the first reason in the note.
@@ -599,7 +632,9 @@ hashes, training cutoffs and requested measure names. It excludes producers and 
 
 A written score table holds target values. Object truths and predictions are stored as strings.
 `ScoreTable.read(folder)` checks the schema, protocol and assignment hashes and restores predictions and neighbours.
-It returns no live producers. Non-external measures must be registered with matching definitions before reading.
+It returns no live producers. Default factory names resolve on demand with matching definitions.
+Other non-external measures must be registered before reading; a custom `name=` of `per_group`
+still needs its factory call in the reading process.
 Unlike the three summary files from `result.write`, the score files contain truths. When a result has an attached
 score table, `result.write` also writes these files under `scores/`.
 
@@ -916,6 +951,12 @@ shares it.
 | No groups | `rows` | Values over the rows. |
 | Groups, target constant within every group | `groups` | Group values over the groups. |
 | Groups, target not constant within some group | `within_groups` | Values within each group. |
+| Strata without groups; only for a primary measure within strata | `within_strata` | Values independently within each stratum. |
+| Completely crossed groups and strata; only for a primary measure within strata | `groups_within_strata` | Whole groups with one shared permutation across all strata. |
+
+The two units for a primary measure within strata override the task's usual unit in
+`summarize`. Without a complete crossing, groups and strata give no null for that measure;
+the row keeps its value and gets `not_decidable`. Other primary measures keep the units above.
 
 With the `groups` unit and unequal group sizes, a permutation changes the class counts by rows. This is acceptable for `balanced_accuracy`
 and gives `null_note = "group_sizes_unequal"`. A `within_groups` null tests only the association inside each group. It keeps
@@ -927,6 +968,10 @@ When the distinct arrangement count is at most `n_permutations`, the plan is exa
 than the observed one is scored once. The row's `n_permutations` is the arrangement count minus 1. Otherwise the plan draws
 `n_permutations` random arrangements and records `exact = false`. One arrangement gives no null: `null_note = "null
 unavailable: the target has only one arrangement"`.
+For `groups_within_strata`, exact enumeration requires the factorial of the group count to
+be at most `n_permutations`; duplicates and the observed vector are omitted. Otherwise it
+draws `n_permutations` random permutations of the groups. Equal groups give only one
+arrangement and no null.
 
 The one-sided p-value is `p = (b + 1) / (m + 1)`. Here m is the number of scored permutations; b counts statistics at least
 as large as the observed value. Ties within `1e-12` count. `null_mean` is the null mean; `null_sd` is its standard deviation
