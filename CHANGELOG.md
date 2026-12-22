@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the fitted graph and membership. The `_vietoris_rips` default remains `max_dim=2`.
 
 ### Added
+- `scaled_scores` scales each producer between a named baseline and ceiling, with paired
+  bootstrap intervals for set, item, and external measures, including lower-is-better measures.
+- `group_holdout_split` for whole-group holdouts, `group_leakage` to report labels on both sides,
+  and `holdout_split(..., disjoint_groups=True)` to refuse groups on both sides of a holdout.
+- `Measure.within` and `per_group` for set measures averaged by group or stratum size,
+  with one grouping per call and aligned keys in summary values and bootstrap intervals.
+  A primary measure within strata keeps truths in each stratum for its permutation null;
+  completely crossed groups move together, and incomplete crossings have no null.
+  Default factory names resolve on demand when reading stored tables.
+- Set measures `pearson`, `auroc`, `average_precision`, `adjusted_rand_index`,
+  `normalized_mutual_information`, and `top_k_concordance`, with `top_k_concordance_measure(k)`
+  and the `EXTENDED_MEASURES` registry for scoring and statistics. Top-k concordance averages
+  prediction ties, so constant predictions score the chance level; truth ties follow item order.
+  Default top-k factory names resolve on demand when reading stored tables.
 - `evaluate()` takes `targets` and `benchmark` and adds a `"benchmark"` key with the
   `BenchmarkResult`; without them nothing changes.
 - Release notes: one note per release in `docs/notes/`, in the docs under Notes, and `.github/release.yml`

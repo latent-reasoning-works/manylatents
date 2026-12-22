@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from itertools import product
+from itertools import permutations, product
 
 import numpy as np
 
@@ -20,7 +20,7 @@ class PermutationPlan:
     """The permuted target vectors of one target, in row space.
 
     Attributes:
-        unit: "groups", "within_groups", or "rows".
+        unit: "groups", "within_groups", "rows", "within_strata", or "groups_within_strata".
         exact: Whether all distinct arrangements other than the observed one are included.
         values: Permuted vectors, stored as int32 codes or float64 continuous values.
         n_permutations: Number of permuted vectors.
@@ -184,6 +184,111 @@ def plan_permutations(values: np.ndarray, group_codes: np.ndarray | None, n_perm
             arrangements = [block[rng.permutation(len(block))] for block in blocks]
             permutations[b] = row_space(arrangements)
     return PermutationPlan(unit, exact, permutations, m, 1 / (m + 1), note)
+
+
+def _stratum_plan_codes(codes, values, name):
+    """Validate contiguous nonnegative integer codes aligned with the target rows."""
+    codes = np.asarray(codes)
+    if (codes.ndim != 1 or len(codes) != len(values)
+            or not np.issubdtype(codes.dtype, np.integer) or np.any(codes < 0)):
+        raise ValueError(f"{name} must be a nonnegative integer vector matching values")
+    distinct = np.unique(codes)
+    if not np.array_equal(distinct, np.arange(len(distinct))):
+        raise ValueError(f"{name} must use every code from zero to its maximum")
+    return codes.astype(np.intp)
+
+
+def plan_stratum_permutations(values: np.ndarray, strata_codes: np.ndarray,
+                             group_codes: np.ndarray | None, n_permutations: int,
+                             rng: np.random.Generator) -> PermutationPlan:
+    """Build target permutations that preserve each stratum's truths.
+
+    Without groups, permute truths independently within each stratum. With a complete
+    crossing, apply one permutation of whole groups across all strata together.
+
+    Args:
+        values: One-dimensional target vector, integer codes or continuous values.
+        strata_codes: Nonnegative integer stratum codes, using every code from 0 to S-1.
+        group_codes: Nonnegative integer group codes from 0 to G-1, or None.
+        n_permutations: Positive integer cap for exact enumeration or random draw count.
+        rng: Random generator used for random plans.
+
+    Returns:
+        A row-space plan with int32 or float64 values and no note. Exact plans omit
+        the observed vector and duplicates. Crossed plans are exact when G! fits the cap.
+
+    Raises:
+        ValueError: The permutation count, target shape, or aligned codes are invalid.
+        MeasurementUnavailable: Groups and strata are not completely crossed, or the
+            target has only one arrangement.
+    """
+    if (isinstance(n_permutations, (bool, np.bool_))
+            or not isinstance(n_permutations, (int, np.integer)) or n_permutations < 1):
+        raise ValueError("n_permutations must be an integer of at least one")
+    values = np.asarray(values)
+    if values.ndim != 1:
+        raise ValueError("values must be one-dimensional")
+    strata_codes = _stratum_plan_codes(strata_codes, values, "strata_codes")
+    if group_codes is not None:
+        group_codes = _stratum_plan_codes(group_codes, values, "group_codes")
+    dtype = np.int32 if np.issubdtype(values.dtype, np.integer) else np.float64
+    observed = values.astype(dtype)
+    if not len(values):
+        raise MeasurementUnavailable("the target has only one arrangement")
+    n_strata = int(strata_codes.max()) + 1
+    if group_codes is None:
+        unit = "within_strata"
+        rows = tuple(np.flatnonzero(strata_codes == code) for code in range(n_strata))
+        blocks = [values[row] for row in rows]
+        count = count_arrangements(blocks, cap=n_permutations)
+        if count == 1:
+            raise MeasurementUnavailable("the target has only one arrangement")
+        exact = count is not None
+
+        def row_space(arrangements):
+            out = np.empty(len(values), dtype=dtype)
+            for indices, arrangement in zip(rows, arrangements, strict=True):
+                out[indices] = arrangement
+            return out
+
+        if exact:
+            candidates = (row_space(arrangement) for arrangement in product(
+                *(_arrangements(block) for block in blocks),
+            ))
+        else:
+            candidates = (row_space([rng.permutation(block) for block in blocks])
+                          for _ in range(n_permutations))
+    else:
+        unit = "groups_within_strata"
+        n_groups = int(group_codes.max()) + 1
+        pairs = group_codes * n_strata + strata_codes
+        if len(values) != n_groups * n_strata or len(np.unique(pairs)) != len(values):
+            raise MeasurementUnavailable("groups and strata are not completely crossed")
+        matrix = np.empty((n_groups, n_strata), dtype=dtype)
+        matrix[group_codes, strata_codes] = observed
+        if np.all(matrix == matrix[0]):
+            raise MeasurementUnavailable("the target has only one arrangement")
+        count = 1
+        for factor in range(2, n_groups + 1):
+            count *= factor
+            if count > n_permutations:
+                break
+        exact = count <= n_permutations
+        orders = (permutations(range(n_groups)) if exact else
+                  (rng.permutation(n_groups) for _ in range(n_permutations)))
+        candidates = (matrix[np.asarray(order)[group_codes], strata_codes] for order in orders)
+    if exact:
+        distinct = {}
+        for out in candidates:
+            if not np.array_equal(out, observed):
+                distinct.setdefault(tuple(out), out)
+        if not distinct:
+            raise MeasurementUnavailable("the target has only one arrangement")
+        permuted = np.stack(list(distinct.values()))
+    else:
+        permuted = np.stack(list(candidates))
+    count = len(permuted)
+    return PermutationPlan(unit, exact, permuted, count, 1 / (count + 1), None)
 
 
 def p_value(observed: float, null: np.ndarray) -> float:

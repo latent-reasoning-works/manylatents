@@ -186,9 +186,10 @@ Object truth is a sequence of objects or a mapping with every item present; None
 |---|---|---|
 | `make_splits(task, folds=5, seeds=(0,))` | `kfold`, `group_kfold` or `leave_one_group_out` | All kept items. |
 | `holdout_split(task, test_items, seeds=(0,))` | `holdout` | The named test items that remain after missing truth is removed. |
+| `group_holdout_split(task, test_groups, labels=None, seeds=(0,))` | `holdout` | The items of the named groups that remain after missing truth is removed. |
 | `external_split(task, training_cutoff=None)` | `external` | All kept items, with seed 0 and no train items. |
 
-`folds`, `seeds` and `training_cutoff` in these constructors are keyword-only.
+`folds`, `seeds`, `labels`, `disjoint_groups` and `training_cutoff` are keyword-only.
 `SplitPlan.train_items(seed, fold)` and `test_items(seed, fold)` return ids in task order.
 `scored_items(seed)` returns all test ids in task order. For holdout, train assignments are -1 and test assignments are 0.
 For external, all assignments are 0. `split_id` joins the per-seed assignment hashes with `|`.
@@ -206,7 +207,19 @@ An object task takes only holdout or external splits. For a task named `pose`, a
 ```text
 task 'pose': an object task takes only a holdout or an external split
 ```
-Holdout test ids are selected by the caller. Unlike grouped folds, holdout does not check that groups stay on one side.
+The caller still selects holdout test ids. `holdout_split(..., disjoint_groups=True)` refuses an
+available holdout with groups on both sides and requires `task.groups`.
+`group_holdout_split` holds out whole groups. `group_leakage(task, plan, labels=None)` reports the
+sorted labels on both sides across every seed and test fold of any plan. It ignores dropped items
+and returns `()` for external or unavailable plans. Import `group_holdout_split` and `group_leakage`
+from `manylatents.benchmarking.splits`.
+
+Both functions accept `labels=` as one label per task item in task order and default to `task.groups`.
+Labels are converted to strings; absent labels, wrong lengths, None, NaN and empty strings are refused.
+The rule of fewer than 3 scored groups still counts `task.groups`, not `labels`.
+To hold out one label, pass its label vector through `labels=` on a task whose `groups` is None or
+whose held-out items contain at least 3 scored task groups. Holding out one group from `task.groups`
+alone remains unavailable with `fewer than 3 groups (1)`.
 
 ## Producers
 
@@ -414,6 +427,72 @@ The registry also supplies item measures:
 | `squared_error` | continuous | Squared difference between truth and prediction. | Lower is better. |
 | `correct` | categorical | 1.0 for equal codes, otherwise 0.0. | Higher is better. |
 
+**Added set measures**
+
+Import these functions and `EXTENDED_MEASURES` from `manylatents.benchmarking.measures`.
+Resolve their registered names with `get_measure`. `EXTENDED_MEASURES` contains the five fixed
+names below at import time. Call `top_k_concordance_measure(k)` to register `top_<k>_concordance`.
+Repeated calls with the same `k` return the same `Measure` object. `MEASURES` stays the four
+measures of `run_benchmark`; its defaults and primary pairs do not change.
+
+| Name | Kind | Truth / prediction | Chance | Direction | Unavailable |
+|---|---|---|---|---|---|
+| `pearson` | continuous | floats / floats | 0 | Higher | Either constant |
+| `auroc` | continuous | binary / score | 0.5 | Higher | Invalid binary truth |
+| `average_precision` | continuous | binary / score | Positive rate | Higher | Invalid binary truth |
+| `adjusted_rand_index` | categorical | codes / codes | 0 | Higher | One truth class |
+| `normalized_mutual_information` | categorical | codes / codes | None | Higher | One truth class |
+| `top_<k>_concordance` | continuous | evidence / evidence | (2K + 1) / (3n) | Higher | n < 2 |
+
+`pearson` is the linear correlation, clipped to [-1, 1]. `auroc` is the area under the receiver
+operating characteristic curve, computed from average ranks. `average_precision` is precision
+weighted by increases in recall at distinct score thresholds. Binary truth uses 0.0 and 1.0;
+larger prediction scores mean more positive. The positive rate is the share of truths equal to
+1.0. Invalid binary truth means a value outside {0, 1} or only one class. Both cases raise
+`MeasurementUnavailable`, so a suite can report an unavailable row and continue.
+
+`adjusted_rand_index` measures agreement between two partitions with a correction for chance.
+`normalized_mutual_information` divides mutual information by the arithmetic mean of the two
+partition entropies. Codes are nonnegative integers. Their names are arbitrary; a predicted
+cluster need not have the name of a truth class.
+
+A bootstrap resample repeats items. A repeated item always shares both labels with its
+copy. For `adjusted_rand_index` and `normalized_mutual_information`, this shifts the interval
+above the value when agreement is near zero; the value can lie below `ci_low`.
+Read a difference between two producers from the paired interval of a comparison, where
+the shift mostly cancels.
+
+For `average_precision` on a `nuisance` task, the chance level is the positive rate of the
+scored items. That rate changes between resamples, so `ci_high` for a constant prediction
+lies above the chance level. With few positives, a prediction without information can
+therefore be `not_below_margin`.
+
+`top_k_concordance` sums the intersections of the two top-j sets for j = 1 through K, then
+divides by K(K + 1)/2. Here n is the item count, k is an integer of at least 1, and K = min(k, n).
+Evidence means one numeric score per item, with larger scores ranked first. Truth ties follow
+item order. Prediction ties are averaged over a uniformly random order within each tied
+block. A constant prediction scores the chance level in the table. Equal top-K rankings
+without prediction ties give 1.0. Under a random ranking the expected intersection at j is
+j²/n, which gives the same chance level. Invalid k raises
+`ValueError`. All six measures require nonempty vectors of equal length; continuous inputs
+must be finite.
+
+The existing statistics apply to these set measures:
+
+- **Value:** score all scored items together once per seed, then average across seeds.
+- **Interval:** use the task's paired bootstrap over rows or whole groups. Every resample must
+  succeed. A resample with one truth class makes the interval unavailable for `auroc` and
+  `average_precision`. The row keeps its value; `ci_low` and `ci_high` are `None`, and
+  `interval_note` holds the reason.
+- **Null:** only primary rows get a null. `GivenPredictions` uses `fixed_predictions`, which
+  permutes truths and keeps predictions fixed. A live `ReaderProducer` uses `refit`.
+- **Decision:** use the existing decision table. All six measures can be selected with
+  `Primary` because all six are higher-is-better. A non-primary row is `reported`.
+
+A ranking measure has kind `continuous` because a `categorical` task codes predictions as
+classes. Store binary truth as 0.0 and 1.0 in a `continuous` task. A reader on that task is a
+regressor, so its prediction is a score.
+
 For `level="set"`, `aggregate` and `missing_value` must be None. For `level="item"`, `aggregate` must be `"mean"`.
 `get_measure(name)` returns a registered measure; `register_measure(measure)` adds a new name and refuses an existing
 name; `list_measures()` lists the names in sorted order. These names are available from the prediction-measures module.
@@ -435,6 +514,88 @@ A lower-is-better measure is never a primary. `summarize` raises `ValueError` wi
 ```text
 primary measure <name> is lower-is-better; v0.1 decides only on higher-is-better measures (use a success rule)
 ```
+
+### Measures within groups
+
+`Measure.within` selects the task keys passed to a set measure's function.
+Its default, `None`, calls `fn(truths, predictions)` as before. With `"groups"` or `"strata"`,
+the call is `fn(truths, predictions, keys)`. The keys are a one-dimensional object array
+aligned with the scored items, drawn from `Task.groups` or `Task.strata`.
+Only a set measure with a function can use this setting.
+
+`per_group(base, by="groups", name=None)` computes a base set measure within each distinct
+key, then averages the values weighted by the number of rows for each key.
+Equal sizes give the plain mean over keys. The base can be a registered name or a `Measure`;
+it must have a function and `within=None`. Import `per_group` from
+`manylatents.benchmarking.measures`:
+
+```python
+from manylatents.benchmarking.measures import per_group
+
+# Each group contains the responses to one perturbation.
+perturbation_correlation = per_group("pearson")
+
+# In a crossed design, each item is a cell-feature pair.
+# Task.groups identifies cells; Task.strata identifies features.
+feature_correlation = per_group("pearson", by="strata")
+```
+
+The first example computes Pearson correlation within each perturbation and averages those
+values by perturbation size. A crossed design has items that belong to both a group and a
+stratum. The second example computes Pearson correlation across cells within each feature.
+It averages the feature values by feature size. The same construction with
+`per_group("r2", by="strata")` computes the coefficient of determination within each stratum.
+
+The default names are `pearson_per_group` and `pearson_per_stratum` in these examples.
+The factory registers each measure in `EXTENDED_MEASURES`. Repeating the same base name,
+`by`, and name returns the same object; a name with another definition raises `ValueError`.
+Direction and kinds come from the base. A continuous base retains its chance function,
+evaluated on the pooled truth; other kinds have no chance level.
+Default factory names resolve on demand when `ScoreTable.read` restores a stored measure.
+A custom `name=` of `per_group` still needs the factory call in the reading process.
+Stored descriptions add `within` only for measures that use it.
+
+The interval uses the task's bootstrap, which samples whole groups when groups are present.
+For `by="groups"`, drawing a group twice repeats its rows, preserves its value, and doubles
+its weight. For unequal group sizes, the weight includes both group size and draw count.
+For `by="strata"` in a crossed design, each stratum's measure is computed again on the rows
+of the drawn groups. Without task groups, the bootstrap samples rows.
+
+The null is the distribution of values after permuting the truths. For a primary measure
+with `by="strata"`, each truth stays in its stratum. A complete crossing has exactly one row
+for every pair of a group and a stratum over the rows of the plan.
+
+| Task | `null_unit` | What is permuted |
+|---|---|---|
+| Strata without groups | `within_strata` | Truths independently within each stratum. |
+| Strata and groups in a complete crossing | `groups_within_strata` | Whole groups, with one shared permutation of the groups across all strata. |
+| Strata and groups without a complete crossing | None | No null; `null_note` is `null unavailable: groups and strata are not completely crossed`, and the decision is `not_decidable`. |
+
+This null tests the association between prediction and truth across the items inside a
+stratum; with crossed groups, it tests that association across the groups. Moving whole
+groups together preserves what the strata of one group share. A holdout uses the scored
+rows for fixed predictions and all kept rows for a refit. Missing truths can break the
+complete crossing and make the null unavailable while the row keeps its value.
+
+Without task groups, the `within_strata` null treats the items of different strata as
+independent. When items of different strata share a unit, such as one cell measured on several
+features, give that unit as the task groups. Otherwise the null is too narrow, and a
+prediction without information is called `above_null` too often.
+
+The null of a `by="groups"` measure is unchanged. When truth varies within a task group,
+it permutes truths inside each group and tests the association inside a group. If truth is
+constant within every group, it permutes whole groups; without groups, it permutes rows.
+Group and stratum keys stay fixed.
+
+A constant prediction inside a group makes correlation undefined there. The whole measure
+is then unavailable, with the number of affected groups and the first reason in the note.
+A baseline that predicts one constant per group has no value under such a correlation
+measure. Missing task groups or strata also give an unavailable row with a note naming the
+required keys.
+
+With `by_stratum=True`, `summarize` also computes one row per stratum. For `within="strata"`,
+each such row equals the base measure on that stratum, subject to the usual minimum size.
+Pass `by_stratum=False` when there are many strata. `run_benchmark` does not use these measures.
 
 ## The score table
 
@@ -471,7 +632,9 @@ hashes, training cutoffs and requested measure names. It excludes producers and 
 
 A written score table holds target values. Object truths and predictions are stored as strings.
 `ScoreTable.read(folder)` checks the schema, protocol and assignment hashes and restores predictions and neighbours.
-It returns no live producers. Non-external measures must be registered with matching definitions before reading.
+It returns no live producers. Default factory names resolve on demand with matching definitions.
+Other non-external measures must be registered before reading; a custom `name=` of `per_group`
+still needs its factory call in the reading process.
 Unlike the three summary files from `result.write`, the score files contain truths. When a result has an attached
 score table, `result.write` also writes these files under `scores/`.
 
@@ -519,6 +682,8 @@ To load both files, pass `scores_path` and non-empty `external_measures` togethe
 Its `load(path)` returns `LoadedBenchmark`; the external table is in `external`.
 
 ## Statistics
+
+See [Measures within groups](#measures-within-groups) for values computed within task keys.
 
 `summarize` turns a score table into a `BenchmarkResult`:
 
@@ -719,6 +884,58 @@ print(comparisons[
 ])
 ```
 
+### Scores scaled between a baseline and a ceiling
+
+`scaled_scores` expresses each producer's value relative to two named producers in a score table.
+The baseline producer defines 0. The ceiling producer defines 1 and must have a strictly better
+value in the direction of the measure. For each task and stratum, the formula is:
+
+```text
+scaled = (value - baseline_value) / (ceiling_value - baseline_value)
+```
+
+The scaled score is always higher-is-better, including for a distance or loss where lower values
+are better. Values are not clipped to the range from 0 to 1. For example, mean distances of 10 for
+`control`, 2 for `replicate`, and 6 for `model` give a scaled score of 0.5 for `model`.
+For a table containing the external measure `wasserstein_distance`, use:
+
+```python
+from manylatents.benchmarking.scaled import scaled_scores
+
+scaled = scaled_scores(
+    table, measure="wasserstein_distance", baseline="control", ceiling="replicate",
+    n_boot=1000,
+)
+```
+
+The function accepts set measures, item measures, and external measures. It returns one dict per
+producer and task, including the baseline and ceiling. Set `by_stratum=True` to also return each
+stratum with its own baseline and ceiling values.
+
+The interval uses the same paired bootstrap draws as `summarize`. Each draw applies the formula
+to the three resampled values. The interval endpoints are the 2.5th and 97.5th percentiles;
+`se` is the sample standard deviation. Available intervals for the baseline and ceiling have
+zero width. With `n_boot=0`, the interval fields are `None` and the note is `interval_off`.
+Otherwise, `n_boot` must be at least 10.
+
+A scaled score has `status="unavailable"` and `scaled=None` in three cases:
+
+- The task or stratum has no row for the baseline or ceiling. The note names the missing row.
+- The producer, baseline, or ceiling row is unavailable. The note names the role and its reason.
+- The ceiling is not strictly better than the baseline. The note is
+  `the ceiling is not better than the baseline`.
+
+A missing bootstrap vector leaves the scaled score available but the interval fields `None`.
+If any resampled denominator is zero or has the opposite sign to the observed denominator,
+the interval fields are also `None`. The note reports
+`interval unavailable: the denominator changes sign or is zero in <k> of <n> resamples`.
+The scaled score stays available.
+
+This function gives an interval and no null and no decision. When an interval is available,
+`ci_low > 0` places the producer above the baseline on the scaled score. Each returned dict is
+separate from the result table; it is not a row of that table. Unknown measure or producer names,
+equal baseline and ceiling names, and invalid bootstrap counts raise `ValueError`.
+
 ## The null and the decision
 
 The reader procedure below is the default used by `run_benchmark`.
@@ -734,6 +951,12 @@ shares it.
 | No groups | `rows` | Values over the rows. |
 | Groups, target constant within every group | `groups` | Group values over the groups. |
 | Groups, target not constant within some group | `within_groups` | Values within each group. |
+| Strata without groups; only for a primary measure within strata | `within_strata` | Values independently within each stratum. |
+| Completely crossed groups and strata; only for a primary measure within strata | `groups_within_strata` | Whole groups with one shared permutation across all strata. |
+
+The two units for a primary measure within strata override the task's usual unit in
+`summarize`. Without a complete crossing, groups and strata give no null for that measure;
+the row keeps its value and gets `not_decidable`. Other primary measures keep the units above.
 
 With the `groups` unit and unequal group sizes, a permutation changes the class counts by rows. This is acceptable for `balanced_accuracy`
 and gives `null_note = "group_sizes_unequal"`. A `within_groups` null tests only the association inside each group. It keeps
@@ -745,6 +968,10 @@ When the distinct arrangement count is at most `n_permutations`, the plan is exa
 than the observed one is scored once. The row's `n_permutations` is the arrangement count minus 1. Otherwise the plan draws
 `n_permutations` random arrangements and records `exact = false`. One arrangement gives no null: `null_note = "null
 unavailable: the target has only one arrangement"`.
+For `groups_within_strata`, exact enumeration requires the factorial of the group count to
+be at most `n_permutations`; duplicates and the observed vector are omitted. Otherwise it
+draws `n_permutations` random permutations of the groups. Equal groups give only one
+arrangement and no null.
 
 The one-sided p-value is `p = (b + 1) / (m + 1)`. Here m is the number of scored permutations; b counts statistics at least
 as large as the observed value. Ties within `1e-12` count. `null_mean` is the null mean; `null_sd` is its standard deviation
@@ -1033,10 +1260,11 @@ no built-in step densifies it.
 | Structure scorer | Read external item values; do not run a structure tool. |
 | Parquet | Score tables use CSV, JSON and NumPy archives. |
 | Suite config files | No files under `configs/benchmark/suite/`; construct a `Suite` in Python. |
-| Ranking measures | No measures of ranked results. |
+| Ranking of a list per item | `auroc`, `average_precision` and `top_<k>_concordance` score one ranking over the items of a task; a ranked list inside one item has no measure. |
 | kNN probe loader | Only `save_knn_reference` is provided. |
 | Folds on object tasks | Use holdout or external splits. |
 | Permutation null on object truths | No permutation plan in v0.1. |
 | Decision on a lower-is-better primary | Use reported rows or a higher-is-better success rule. |
+| Decision on a scaled score | `scaled_scores` gives an interval; the result rows and comparisons hold no scaled score. |
 | GPU readers | The built-in readers run on the CPU. |
 | Geometry metrics in this table | The registry metrics stay in `evaluate()`. See [Metrics](metrics.md). |
